@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     ip_or_hostname TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '[]',
     connection_methods TEXT NOT NULL DEFAULT '[]',
+    poll_interval_seconds INTEGER NOT NULL DEFAULT 60,
     last_status TEXT NOT NULL DEFAULT 'unknown',
     last_checked_at TEXT,
     last_latency_ms REAL,
@@ -190,6 +191,7 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
         _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "hosts", "poll_interval_seconds", "INTEGER NOT NULL DEFAULT 60")
         _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
         conn.execute(
@@ -239,6 +241,9 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
         "connection_methods": _loads_list(row["connection_methods"]),
+        "poll_interval_seconds": int(row["poll_interval_seconds"])
+        if "poll_interval_seconds" in row.keys() and row["poll_interval_seconds"]
+        else 60,
         "last_status": row["last_status"],
         "last_checked_at": row["last_checked_at"],
         "last_latency_ms": row["last_latency_ms"],
@@ -341,8 +346,8 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
             """
             INSERT INTO hosts (
                 name, location, device_type, model, ip_or_hostname, tags,
-                connection_methods, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                connection_methods, poll_interval_seconds, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["name"],
@@ -352,6 +357,7 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(payload.get("connection_methods") or []),
+                int(payload.get("poll_interval_seconds") or 60),
                 now,
                 now,
             ),
@@ -381,6 +387,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 ip_or_hostname = ?,
                 tags = ?,
                 connection_methods = ?,
+                poll_interval_seconds = ?,
                 last_status = CASE WHEN ? THEN 'unknown' ELSE last_status END,
                 last_checked_at = CASE WHEN ? THEN NULL ELSE last_checked_at END,
                 last_latency_ms = CASE WHEN ? THEN NULL ELSE last_latency_ms END,
@@ -396,6 +403,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(payload.get("connection_methods") or []),
+                int(payload.get("poll_interval_seconds") or 60),
                 reset_status,
                 reset_status,
                 reset_status,

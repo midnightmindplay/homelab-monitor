@@ -58,6 +58,7 @@ class HostWrite(BaseModel):
     ip_or_hostname: str = Field(min_length=1, max_length=255)
     tags: list[str] = Field(default_factory=list)
     connection_methods: list[ConnectionMethod] = Field(default_factory=list)
+    poll_interval_seconds: int = Field(default=60, ge=1, le=86400)
 
     @field_validator("name", "location", "device_type", "model", "ip_or_hostname")
     @classmethod

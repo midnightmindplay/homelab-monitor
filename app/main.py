@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Response
@@ -38,10 +40,60 @@ CONNECTION_TYPES = ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "pin
 CHECK_ALL_WORKERS = 8
 
 
+def _parse_checked_at(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _host_due_for_poll(host: dict, now: datetime) -> bool:
+    interval = int(host.get("poll_interval_seconds") or 60)
+    last_checked = _parse_checked_at(host.get("last_checked_at"))
+    if last_checked is None:
+        return True
+    return (now - last_checked).total_seconds() >= interval
+
+
+async def poll_hosts() -> None:
+    in_flight: set[int] = set()
+    while True:
+        now = datetime.now(timezone.utc)
+        due = [
+            host
+            for host in db.list_hosts()
+            if host["id"] not in in_flight and _host_due_for_poll(host, now)
+        ]
+        for host in due:
+            in_flight.add(host["id"])
+
+            async def run_one(current: dict = host) -> None:
+                try:
+                    await asyncio.to_thread(_run_check, current)
+                finally:
+                    in_flight.discard(current["id"])
+
+            asyncio.create_task(run_one())
+        await asyncio.sleep(1)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()
-    yield
+    poller = asyncio.create_task(poll_hosts())
+    try:
+        yield
+    finally:
+        poller.cancel()
+        try:
+            await poller
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="Homelab Monitor", version="0.1.0", lifespan=lifespan)
