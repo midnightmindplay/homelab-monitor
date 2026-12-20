@@ -232,10 +232,10 @@ function renderDashboard() {
                 <div class="uptime-method-row">
                   <div class="uptime-method-meta">
                     <strong>${escapeHtml(label)}</strong>
-                    <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
                     <span class="muted">${escapeHtml(methodPercentLabel)}</span>
                   </div>
                   <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
+                  <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
                 </div>
               `;
             })
