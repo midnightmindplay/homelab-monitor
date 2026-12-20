@@ -1,0 +1,112 @@
+"""Pydantic request and response models."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+ConnectionType = Literal[
+    "ssh",
+    "https",
+    "http",
+    "proxmox",
+    "rdp",
+    "vnc",
+    "smb",
+    "other",
+]
+
+
+class ConnectionMethod(BaseModel):
+    type: str = Field(min_length=1, max_length=40)
+    target: str = Field(min_length=1, max_length=500)
+    label: str | None = Field(default=None, max_length=80)
+
+    @field_validator("target")
+    @classmethod
+    def strip_target(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("target is required")
+        return stripped
+
+    @field_validator("label")
+    @classmethod
+    def strip_label(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+    @field_validator("type")
+    @classmethod
+    def normalize_type(cls, value: str) -> str:
+        stripped = value.strip().lower()
+        if not stripped:
+            raise ValueError("type is required")
+        return stripped
+
+
+class HostWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    location: str = Field(default="", max_length=120)
+    hardware_type: str = Field(default="", max_length=80)
+    ip_or_hostname: str = Field(min_length=1, max_length=255)
+    tags: list[str] = Field(default_factory=list)
+    connection_methods: list[ConnectionMethod] = Field(default_factory=list)
+
+    @field_validator("name", "location", "hardware_type", "ip_or_hostname")
+    @classmethod
+    def strip_fields(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("name", "ip_or_hostname")
+    @classmethod
+    def require_text(cls, value: str) -> str:
+        if not value:
+            raise ValueError("must not be empty")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, tags: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for tag in tags:
+            item = tag.strip()
+            key = item.lower()
+            if item and key not in seen:
+                cleaned.append(item)
+                seen.add(key)
+        return cleaned
+
+
+class HostRead(HostWrite):
+    id: int
+    last_status: str = "unknown"
+    last_checked_at: str | None = None
+    last_latency_ms: float | None = None
+    last_check_detail: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class CheckResult(BaseModel):
+    host_id: int
+    status: str
+    latency_ms: float | None = None
+    detail: str
+    checked_at: str | None = None
+
+
+class MetaResponse(BaseModel):
+    locations: list[str]
+    hardware_types: list[str]
+    tags: list[str]
+    connection_types: list[str]
+
+
+def host_to_write_dict(host: HostWrite) -> dict[str, Any]:
+    return host.model_dump()

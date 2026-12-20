@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Homelab Monitor</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Local inventory</p>
+        <h1>Homelab Monitor</h1>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
+        <button type="button" class="btn primary" id="add-host-btn">Add host</button>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <label class="search">
+        <span class="sr-only">Search hosts</span>
+        <input id="search-input" type="search" placeholder="Search name, IP, tag, location…" />
+      </label>
+      <div class="toolbar-group">
+        <label>
+          Group by
+          <select id="group-by">
+            <option value="location">Location</option>
+            <option value="hardware_type">Hardware type</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label>
+          Status
+          <select id="status-filter">
+            <option value="all">All</option>
+            <option value="up">Up</option>
+            <option value="down">Down</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <main id="host-board" class="board" aria-live="polite"></main>
+
+    <dialog id="host-dialog">
+      <form id="host-form" method="dialog">
+        <header class="dialog-header">
+          <h2 id="dialog-title">Add host</h2>
+          <button type="button" class="icon-btn" id="close-dialog-btn" aria-label="Close">×</button>
+        </header>
+        <input type="hidden" id="host-id" />
+        <div class="form-grid">
+          <label>
+            Name
+            <input id="field-name" name="name" required maxlength="120" />
+          </label>
+          <label>
+            IP or hostname
+            <input id="field-ip" name="ip_or_hostname" required maxlength="255" />
+          </label>
+          <label>
+            Location
+            <input id="field-location" name="location" maxlength="120" list="location-options" />
+          </label>
+          <label>
+            Hardware type
+            <input id="field-hardware" name="hardware_type" maxlength="80" list="hardware-options" />
+          </label>
+          <label class="full">
+            Tags
+            <input id="field-tags" name="tags" placeholder="comma separated, e.g. prod, nas" />
+          </label>
+        </div>
+
+        <div class="methods-header">
+          <h3>Connection methods</h3>
+          <button type="button" class="btn ghost" id="add-method-btn">Add method</button>
+        </div>
+        <div id="methods-list" class="methods-list"></div>
+
+        <p id="form-error" class="form-error" hidden></p>
+        <footer class="dialog-footer">
+          <button type="button" class="btn danger ghost" id="delete-host-btn" hidden>Delete</button>
+          <div class="dialog-footer-right">
+            <button type="button" class="btn ghost" id="cancel-dialog-btn">Cancel</button>
+            <button type="submit" class="btn primary">Save</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <datalist id="location-options"></datalist>
+    <datalist id="hardware-options"></datalist>
+    <div id="toast" class="toast" hidden></div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

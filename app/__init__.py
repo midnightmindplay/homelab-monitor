@@ -1,0 +1,1 @@
+"""Homelab monitor application package."""

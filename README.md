@@ -1,0 +1,68 @@
+# Homelab Monitor
+
+Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
+
+## Architecture
+
+- **FastAPI** serves a JSON API and a static frontend.
+- **SQLite** stores hosts in `data/homelab.db`.
+- The browser UI talks to `/api/*` for CRUD, grouping, and status checks.
+- Status checks try TCP connect against ports inferred from the host address and connection methods, then fall back to ping.
+
+### Data model
+
+Each host stores:
+
+| Field | Description |
+| --- | --- |
+| `name` | Display name |
+| `location` | Site, rack, or room |
+| `hardware_type` | e.g. server, NAS, switch, VM |
+| `ip_or_hostname` | Primary address |
+| `tags` | List of strings |
+| `connection_methods` | List of `{type, target, label}` objects |
+
+`connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI.
+
+The database also keeps the latest check result: `last_status`, `last_checked_at`, `last_latency_ms`, and `last_check_detail`.
+
+## Setup
+
+Requires Python 3.12+ and `ping` on the host.
+
+```bash
+cd ~/projects/homelab-monitor
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Run
+
+```bash
+source .venv/bin/activate
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+The SQLite file is created automatically on first start.
+
+## Using the UI
+
+- **Add host** to create a machine with location, hardware type, tags, and connection methods.
+- Group the board by **location** or **hardware type**.
+- **Check** one host or **Check all** to refresh up/down status.
+- HTTP/HTTPS/Proxmox buttons open in a new tab. Other methods copy a connection URI to the clipboard.
+- Edit or delete a host from its card or the edit dialog.
+
+## API
+
+- `GET /api/hosts` list hosts
+- `POST /api/hosts` create a host
+- `GET /api/hosts/{id}` fetch one host
+- `PUT /api/hosts/{id}` update a host
+- `DELETE /api/hosts/{id}` delete a host
+- `POST /api/hosts/{id}/check` check one host
+- `POST /api/hosts/check` check every host
+- `GET /api/meta` distinct locations, hardware types, tags, and connection types
