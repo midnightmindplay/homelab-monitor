@@ -230,9 +230,9 @@ function renderDashboard() {
               const label = methodLabel(method);
               return `
                 <div class="uptime-method-row">
-                  <div class="uptime-name">
+                  <div class="uptime-method-meta">
                     <strong>${escapeHtml(label)}</strong>
-                    <span class="muted">${escapeHtml(methodPercentLabel)} uptime</span>
+                    <span class="muted">${escapeHtml(methodPercentLabel)}</span>
                   </div>
                   <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
                   <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
