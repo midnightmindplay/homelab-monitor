@@ -3,6 +3,7 @@ const state = {
   meta: { locations: [], device_types: [], tags: [], connection_types: [] },
   catalogs: { locations: [], device_type_groups: [], device_types: [] },
   controller: { url: "https://192.168.1.1", username: "", site: "", has_api_key: false, has_password: false, configured: false },
+  discovery: { vendor: "", vendors: [], fields: {}, configured: false, name: "" },
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -528,20 +529,80 @@ function setConfigView(view) {
   }
 }
 
-function fillControllerForm() {
-  const controller = state.controller || {};
-  document.getElementById("controller-url").value = controller.url || "https://192.168.1.1";
-  document.getElementById("controller-username").value = controller.username || "";
-  document.getElementById("controller-site").value = controller.site || "";
-  document.getElementById("controller-api-key").value = "";
-  document.getElementById("controller-password").value = "";
-  const status = document.getElementById("controller-status");
-  if (controller.configured) {
-    const auth = controller.has_api_key ? "API key saved" : "local login saved";
-    status.textContent = `Controller saved at ${controller.url}. ${auth}.`;
-  } else {
-    status.textContent = "Not connected yet. Save an API key or local login, then test the connection.";
+function selectedVendor() {
+  const vendors = state.discovery.vendors || [];
+  const vendorId = document.getElementById("discover-vendor")?.value || state.discovery.vendor || "";
+  return vendors.find((item) => item.id === vendorId) || null;
+}
+
+function renderVendorFields(vendor, fields = {}) {
+  const form = document.getElementById("controller-form");
+  const hint = document.getElementById("vendor-hint");
+  const container = document.getElementById("vendor-fields");
+  if (!vendor) {
+    form.hidden = true;
+    container.innerHTML = "";
+    hint.textContent = "";
+    return;
   }
+  form.hidden = false;
+  hint.textContent = vendor.hint || "";
+  container.innerHTML = vendor.fields
+    .map((field) => {
+      const secret = Boolean(field.secret);
+      const saved = Boolean(fields[`has_${field.key}`]);
+      const value = secret ? "" : fields[field.key] || "";
+      const placeholder = secret && saved ? "Leave blank to keep the saved value" : field.placeholder || "";
+      return `
+        <label class="${field.full ? "full" : ""}">
+          ${escapeHtml(field.label)}
+          <input
+            data-vendor-field="${escapeHtml(field.key)}"
+            type="${escapeHtml(field.type || "text")}"
+            maxlength="255"
+            placeholder="${escapeHtml(placeholder)}"
+            value="${escapeHtml(value)}"
+            ${field.required && !(secret && saved) ? "required" : ""}
+            autocomplete="${secret ? "new-password" : "off"}"
+          />
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function fillControllerForm() {
+  const discovery = state.discovery || {};
+  const select = document.getElementById("discover-vendor");
+  const vendors = discovery.vendors || [];
+  select.innerHTML = [`<option value="">Select vendor…</option>`]
+    .concat(
+      vendors.map(
+        (item) =>
+          `<option value="${escapeHtml(item.id)}" ${item.id === discovery.vendor ? "selected" : ""}>${escapeHtml(item.name)}</option>`
+      )
+    )
+    .join("");
+  const vendor = vendors.find((item) => item.id === (select.value || discovery.vendor)) || null;
+  renderVendorFields(vendor, discovery.fields || {});
+  const status = document.getElementById("controller-status");
+  if (!vendor) {
+    status.textContent = "Pick a hardware vendor to enter API connection details.";
+    return;
+  }
+  if (discovery.configured) {
+    status.textContent = `${vendor.name} settings are saved. Test the connection to read devices.`;
+  } else {
+    status.textContent = `Enter the ${vendor.name} API details, then save and test the connection.`;
+  }
+}
+
+function readVendorFields() {
+  const fields = {};
+  document.querySelectorAll("[data-vendor-field]").forEach((input) => {
+    fields[input.dataset.vendorField] = input.value;
+  });
+  return fields;
 }
 
 function renderCatalogs() {
@@ -844,16 +905,18 @@ function readConfigForm() {
 }
 
 async function refresh() {
-  const [hosts, meta, catalogs, controller] = await Promise.all([
+  const [hosts, meta, catalogs, controller, discovery] = await Promise.all([
     api("/api/hosts"),
     api("/api/meta"),
     api("/api/catalogs"),
     api("/api/controller"),
+    api("/api/discovery/settings"),
   ]);
   state.hosts = hosts;
   state.meta = meta;
   state.catalogs = catalogs;
   state.controller = controller;
+  state.discovery = discovery;
   if (dragSession) {
     renderDashboard();
     renderDevices();
@@ -1415,23 +1478,33 @@ function closeDiscoverDialog() {
   document.getElementById("discover-error").hidden = true;
 }
 
+document.getElementById("discover-vendor").addEventListener("change", () => {
+  const vendor = selectedVendor();
+  const fields = vendor && vendor.id === state.discovery.vendor ? state.discovery.fields || {} : {};
+  renderVendorFields(vendor, fields);
+  const status = document.getElementById("controller-status");
+  status.textContent = vendor
+    ? `Enter the ${vendor.name} API details, then save and test the connection.`
+    : "Pick a hardware vendor to enter API connection details.";
+});
+
 document.getElementById("controller-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById("controller-error");
   errorEl.hidden = true;
+  const vendor = document.getElementById("discover-vendor").value;
+  if (!vendor) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a hardware vendor first";
+    return;
+  }
   try {
-    state.controller = await api("/api/controller", {
+    state.discovery = await api("/api/discovery/settings", {
       method: "PUT",
-      body: JSON.stringify({
-        url: document.getElementById("controller-url").value.trim(),
-        username: document.getElementById("controller-username").value.trim(),
-        password: document.getElementById("controller-password").value,
-        api_key: document.getElementById("controller-api-key").value.trim(),
-        site: document.getElementById("controller-site").value.trim(),
-      }),
+      body: JSON.stringify({ vendor, fields: readVendorFields() }),
     });
     fillControllerForm();
-    showToast("Controller settings saved");
+    showToast("Vendor settings saved");
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
@@ -1442,22 +1515,22 @@ document.getElementById("controller-test-btn").addEventListener("click", async (
   const errorEl = document.getElementById("controller-error");
   const status = document.getElementById("controller-status");
   errorEl.hidden = true;
+  const vendor = document.getElementById("discover-vendor").value;
+  if (!vendor) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a hardware vendor first";
+    return;
+  }
   try {
-    await api("/api/controller", {
+    state.discovery = await api("/api/discovery/settings", {
       method: "PUT",
-      body: JSON.stringify({
-        url: document.getElementById("controller-url").value.trim(),
-        username: document.getElementById("controller-username").value.trim(),
-        password: document.getElementById("controller-password").value,
-        api_key: document.getElementById("controller-api-key").value.trim(),
-        site: document.getElementById("controller-site").value.trim(),
-      }),
+      body: JSON.stringify({ vendor, fields: readVendorFields() }),
     });
-    const result = await api("/api/controller/test", { method: "POST" });
-    state.controller = await api("/api/controller");
+    const result = await api("/api/discovery/test", { method: "POST" });
+    state.discovery = await api("/api/discovery/settings");
     fillControllerForm();
-    status.textContent = `Connected to ${result.url}. Read ${result.devices} adopted device${result.devices === 1 ? "" : "s"} and ${result.clients} client${result.clients === 1 ? "" : "s"}.`;
-    showToast("UniFi controller connection works");
+    status.textContent = `Connected to ${result.url}. Read ${result.devices} device${result.devices === 1 ? "" : "s"} and ${result.clients} client${result.clients === 1 ? "" : "s"}.`;
+    showToast("Controller connection works");
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
@@ -1488,12 +1561,12 @@ document.getElementById("discover-devices-btn").addEventListener("click", () => 
   });
   const controllerBox = document.getElementById("discover-use-controller");
   const controllerHint = document.getElementById("discover-controller-hint");
-  const controllerReady = Boolean(state.controller && state.controller.configured);
+  const controllerReady = Boolean(state.discovery && state.discovery.configured);
   controllerBox.checked = controllerReady;
   controllerBox.disabled = false;
   controllerHint.textContent = controllerReady
-    ? "Reads adopted devices and clients from the saved UniFi controller."
-    : "Save a UniFi API key or local login in Config → Controller before using this option.";
+    ? `Reads devices from the saved ${state.discovery.name || "controller"} API instead of guessing types from a network scan.`
+    : "Pick a hardware vendor and save its API settings in Config → Discover before using this option.";
   discoverDialog.showModal();
 });
 document.getElementById("close-discover-btn").addEventListener("click", closeDiscoverDialog);
@@ -1517,9 +1590,9 @@ discoverForm.addEventListener("submit", async (event) => {
     errorEl.textContent = "Select at least one device type to import";
     return;
   }
-  if (useController && !(state.controller && state.controller.configured)) {
+  if (useController && !(state.discovery && state.discovery.configured)) {
     errorEl.hidden = false;
-    errorEl.textContent = "Save a UniFi API key or local login in Config → Controller first";
+    errorEl.textContent = "Pick a hardware vendor and save its API settings in Config → Discover first";
     return;
   }
   button.disabled = true;

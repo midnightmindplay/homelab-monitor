@@ -114,34 +114,21 @@
           <h3>Discover</h3>
           <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
         </div>
-        <h3>UniFi controller</h3>
-        <p class="muted">Connect to the local UniFi OS controller so Discover can read adopted devices and clients instead of guessing types. Create an API key in UniFi Network under Settings → Control Plane → Integrations, or use a local admin username and password.</p>
-        <form id="controller-form" class="form-grid">
-          <label class="full">
-            Controller URL
-            <input id="controller-url" maxlength="255" placeholder="https://192.168.1.1" required />
-          </label>
-          <label class="full">
-            API key
-            <input id="controller-api-key" type="password" maxlength="255" placeholder="Paste a new API key to replace the saved one" />
-          </label>
-          <label>
-            Local username
-            <input id="controller-username" maxlength="120" autocomplete="username" />
-          </label>
-          <label>
-            Local password
-            <input id="controller-password" type="password" maxlength="255" autocomplete="current-password" placeholder="Leave blank to keep the saved password" />
-          </label>
-          <label class="full">
-            Site
-            <input id="controller-site" maxlength="120" placeholder="Leave blank for the first site" />
-          </label>
+        <p>If your controller supports API integration pick your hardware vendor.</p>
+        <label class="discover-vendor-field">
+          Hardware vendor
+          <select id="discover-vendor">
+            <option value="">Select vendor…</option>
+          </select>
+        </label>
+        <form id="controller-form" class="form-grid" hidden>
+          <p id="vendor-hint" class="muted full"></p>
+          <div id="vendor-fields" class="full vendor-fields"></div>
           <p id="controller-status" class="muted full">Not connected yet.</p>
           <p id="controller-error" class="form-error full" hidden></p>
           <div class="config-actions full">
             <button type="button" class="btn ghost" id="controller-test-btn">Test connection</button>
-            <button type="submit" class="btn primary">Save controller</button>
+            <button type="submit" class="btn primary">Save vendor settings</button>
           </div>
         </form>
       </section>
@@ -284,7 +271,7 @@
         </label>
         <label class="discover-controller-option">
           <input type="checkbox" id="discover-use-controller" />
-          Use UniFi controller for discovery
+          Use controller API for discovery
         </label>
         <p class="muted" id="discover-controller-hint">Reads adopted devices and clients from the saved controller instead of guessing types from a network scan.</p>
         <fieldset class="discover-types">

@@ -190,6 +190,19 @@ class ControllerTestResult(BaseModel):
     sample: list[dict[str, Any]]
 
 
+class DiscoverySettingsWrite(BaseModel):
+    vendor: str = Field(min_length=1, max_length=40)
+    fields: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("vendor")
+    @classmethod
+    def strip_vendor(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("vendor is required")
+        return stripped
+
+
 class TcpPingRequest(BaseModel):
     target: str | None = Field(default=None, max_length=500)
 

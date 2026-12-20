@@ -27,6 +27,7 @@ from app.schemas import (
     ControllerSettingsWrite,
     ControllerTestResult,
     DiscoverRequest,
+    DiscoverySettingsWrite,
     DiscoverResult,
     HostRead,
     HostWrite,
@@ -35,6 +36,7 @@ from app.schemas import (
     host_to_write_dict,
 )
 from app.unifi import UnifiError, client_from_settings
+from app.vendors import VendorError, list_inventory, test_connection, vendor_catalog
 
 CATALOG_KIND_MAP = {
     "locations": "location",
@@ -298,6 +300,36 @@ def _ensure_discover_catalogs(categories: list[str]) -> None:
             types.add(type_name)
 
 
+@app.get("/api/discovery/vendors")
+def get_discovery_vendors() -> list[dict]:
+    return vendor_catalog()
+
+
+@app.get("/api/discovery/settings")
+def get_discovery_settings() -> dict:
+    return db.public_discovery_settings()
+
+
+@app.put("/api/discovery/settings")
+def save_discovery_settings(payload: DiscoverySettingsWrite) -> dict:
+    try:
+        return db.save_discovery_settings(payload.vendor, payload.fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/discovery/test", response_model=ControllerTestResult)
+def test_discovery_settings() -> dict:
+    vendor = db.get_discovery_vendor()
+    if not vendor:
+        raise HTTPException(status_code=400, detail="Select a hardware vendor first")
+    settings = db.get_vendor_settings(vendor)
+    try:
+        return test_connection(vendor, settings)
+    except VendorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/controller", response_model=ControllerSettingsRead)
 def get_controller() -> dict:
     return db.public_controller_settings()
@@ -343,16 +375,22 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
     }
     existing = set(hosts_by_address)
     if payload.use_controller:
-        settings = db.get_controller_settings()
-        client = client_from_settings(settings)
-        if not client.configured():
+        vendor = db.get_discovery_vendor()
+        if not vendor:
             raise HTTPException(
                 status_code=400,
-                detail="Save a UniFi API key or local login in Config → Controller first",
+                detail="Select a hardware vendor and save its API settings in Config → Discover first",
+            )
+        settings = db.get_vendor_settings(vendor)
+        public = db.public_vendor_settings(vendor)
+        if not public.get("configured"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Save the {public.get('name') or vendor} API settings in Config → Discover first",
             )
         try:
-            found = client.list_inventory()
-        except UnifiError as exc:
+            found = list_inventory(vendor, settings)
+        except VendorError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:
         found = discover_devices()

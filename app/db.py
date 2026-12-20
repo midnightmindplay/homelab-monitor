@@ -960,3 +960,116 @@ def save_controller_settings(
     if password is not None and password:
         set_setting("unifi_password", password)
     return public_controller_settings()
+
+
+def _load_vendor_store() -> dict[str, Any]:
+    raw = get_setting("discovery_vendor_settings", "{}")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def get_discovery_vendor() -> str:
+    vendor = get_setting("discovery_vendor")
+    if vendor:
+        return vendor
+    settings = get_controller_settings()
+    if settings["api_key"] or (settings["username"] and settings["password"]):
+        return "ubiquiti"
+    return ""
+
+
+def get_vendor_settings(vendor_id: str) -> dict[str, str]:
+    from app.vendors import default_fields
+
+    stored = _load_vendor_store().get(vendor_id) or {}
+    values = {**default_fields(vendor_id), **{key: str(value) for key, value in stored.items()}}
+    if vendor_id == "ubiquiti":
+        unifi = get_controller_settings()
+        values.update({key: unifi[key] for key in ("url", "api_key", "username", "password", "site")})
+    return values
+
+
+def public_vendor_settings(vendor_id: str) -> dict[str, Any]:
+    from app.vendors import secret_keys, vendor_by_id
+
+    vendor = vendor_by_id(vendor_id)
+    if vendor is None:
+        raise ValueError("Select a supported hardware vendor")
+    settings = get_vendor_settings(vendor_id)
+    secrets = secret_keys(vendor_id)
+    public = {}
+    configured = True
+    for field in vendor["fields"]:
+        key = field["key"]
+        if key in secrets:
+            public[f"has_{key}"] = bool(settings.get(key))
+            if field.get("required") and not settings.get(key):
+                configured = False
+        else:
+            public[key] = settings.get(key) or ""
+            if field.get("required") and not public[key]:
+                configured = False
+    if vendor_id == "ubiquiti":
+        configured = bool(settings.get("api_key") or (settings.get("username") and settings.get("password")))
+    if vendor_id == "extreme":
+        configured = bool(settings.get("api_key") or (settings.get("username") and settings.get("password")))
+    return {
+        "vendor": vendor_id,
+        "name": vendor["name"],
+        "fields": public,
+        "configured": configured,
+    }
+
+
+def public_discovery_settings() -> dict[str, Any]:
+    from app.vendors import vendor_catalog
+
+    vendor = get_discovery_vendor()
+    payload = {
+        "vendor": vendor,
+        "vendors": vendor_catalog(),
+        "configured": False,
+        "fields": {},
+        "name": "",
+    }
+    if vendor:
+        current = public_vendor_settings(vendor)
+        payload.update(current)
+    return payload
+
+
+def save_discovery_settings(vendor_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    from app.vendors import secret_keys, vendor_by_id
+
+    vendor = vendor_by_id(vendor_id)
+    if vendor is None:
+        raise ValueError("Select a supported hardware vendor")
+    current = get_vendor_settings(vendor_id)
+    secrets = secret_keys(vendor_id)
+    next_values = dict(current)
+    allowed = {field["key"] for field in vendor["fields"]}
+    for key, value in (fields or {}).items():
+        if key not in allowed:
+            continue
+        text = "" if value is None else str(value)
+        if key in secrets:
+            if text.strip():
+                next_values[key] = text.strip() if key != "password" else text
+            continue
+        next_values[key] = text.strip()
+    store = _load_vendor_store()
+    store[vendor_id] = next_values
+    set_setting("discovery_vendor_settings", json.dumps(store))
+    set_setting("discovery_vendor", vendor_id)
+    if vendor_id == "ubiquiti":
+        save_controller_settings(
+            url=next_values.get("url") or "https://192.168.1.1",
+            username=next_values.get("username") or "",
+            site=next_values.get("site") or "",
+            api_key=next_values.get("api_key") or None,
+            password=next_values.get("password") or None,
+        )
+    return public_discovery_settings()
