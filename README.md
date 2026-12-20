@@ -59,7 +59,7 @@ The SQLite file is created automatically on first start.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.
 - If you delete a location, device type, or group that is still in use, a popup asks you to reassign those devices or types to another saved option first.
 - Use **Devices** in Config to add more machines and edit or delete existing ones. Saved devices are grouped by location, with the device name, address, and type on one line and connection methods nested underneath. Each connection method has its own **Polling time** in seconds; hover the field to see that unit.
-- **Discover network devices** opens a popup where you choose Switch, Access point, Firewall, Computer, Phone, IoT node, or Other. **Fetch** reads the UniFi controller when it is connected, otherwise it scans the local private network. It imports only the selected types, skips devices already in inventory, and adds newly found addresses under Config Devices with a Ping method. **Cancel** closes the popup.
+- **Discover network devices** opens a popup where you choose Switch, Access point, Firewall, Computer, Phone, IoT node, or Other. Check **Use UniFi controller for discovery** to read names and types from the saved controller; leave it unchecked to scan the local private network. **Fetch** imports only the selected types, skips devices already in inventory, and adds newly found addresses under Config Devices with a Ping method. **Cancel** closes the popup.
 - The server polls each connection method on its own interval. **Check all** still runs an immediate check and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** uses ICMP unless the target is an IP address with a port, and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
 - Changing a host address or connection methods clears the previous check result.
@@ -76,7 +76,7 @@ The SQLite file is created automatically on first start.
 - `GET /api/controller` read saved UniFi controller settings without returning secrets
 - `PUT /api/controller` save the UniFi controller URL, API key, or local login
 - `POST /api/controller/test` read adopted devices and clients from the UniFi controller
-- `POST /api/hosts/discover` scan the local network and add devices matching the selected types
+- `POST /api/hosts/discover` scan the local network, or read the UniFi controller when `use_controller` is true, and add devices matching the selected types
 - `POST /api/hosts/check` check every host
 - `GET /api/meta` configured locations, device types, tags, and connection types
 - `GET /api/catalogs` list location, device type group, and device type options

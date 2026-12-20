@@ -328,9 +328,14 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         host["ip_or_hostname"]
         for host in db.list_hosts()
     }
-    settings = db.get_controller_settings()
-    client = client_from_settings(settings)
-    if client.configured():
+    if payload.use_controller:
+        settings = db.get_controller_settings()
+        client = client_from_settings(settings)
+        if not client.configured():
+            raise HTTPException(
+                status_code=400,
+                detail="Save a UniFi API key or local login in Config → Controller first",
+            )
         try:
             found = client.list_inventory()
         except UnifiError as exc:

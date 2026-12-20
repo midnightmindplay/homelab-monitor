@@ -131,6 +131,7 @@ DiscoverCategory = Literal[
 class DiscoverRequest(BaseModel):
     location: str = Field(min_length=1, max_length=120)
     device_types: list[DiscoverCategory] = Field(min_length=1)
+    use_controller: bool = False
 
     @field_validator("location")
     @classmethod

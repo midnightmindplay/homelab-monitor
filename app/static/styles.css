@@ -656,11 +656,16 @@ dialog::backdrop {
   font-size: 0.85rem;
 }
 
-.discover-types label {
+.discover-types label,
+.discover-controller-option {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--text);
+}
+
+.discover-controller-option {
+  font-size: 0.95rem;
 }
 
 .form-grid {

@@ -1093,6 +1093,14 @@ document.getElementById("discover-devices-btn").addEventListener("click", () => 
   discoverForm.querySelectorAll('input[name="device_types"]').forEach((input) => {
     input.checked = false;
   });
+  const controllerBox = document.getElementById("discover-use-controller");
+  const controllerHint = document.getElementById("discover-controller-hint");
+  const controllerReady = Boolean(state.controller && state.controller.configured);
+  controllerBox.checked = controllerReady;
+  controllerBox.disabled = false;
+  controllerHint.textContent = controllerReady
+    ? "Reads adopted devices and clients from the saved UniFi controller."
+    : "Save a UniFi API key or local login in Config → Controller before using this option.";
   discoverDialog.showModal();
 });
 document.getElementById("close-discover-btn").addEventListener("click", closeDiscoverDialog);
@@ -1105,6 +1113,7 @@ discoverForm.addEventListener("submit", async (event) => {
   const deviceTypes = [...discoverForm.querySelectorAll('input[name="device_types"]:checked')].map(
     (input) => input.value
   );
+  const useController = document.getElementById("discover-use-controller").checked;
   if (!location) {
     errorEl.hidden = false;
     errorEl.textContent = "Select a location first";
@@ -1115,11 +1124,16 @@ discoverForm.addEventListener("submit", async (event) => {
     errorEl.textContent = "Select at least one device type to import";
     return;
   }
+  if (useController && !(state.controller && state.controller.configured)) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Save a UniFi API key or local login in Config → Controller first";
+    return;
+  }
   button.disabled = true;
   try {
     const result = await api("/api/hosts/discover", {
       method: "POST",
-      body: JSON.stringify({ location, device_types: deviceTypes }),
+      body: JSON.stringify({ location, device_types: deviceTypes, use_controller: useController }),
     });
     closeDiscoverDialog();
     await refresh();

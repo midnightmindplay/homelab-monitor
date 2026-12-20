@@ -267,11 +267,16 @@
           <h2>Discover network devices</h2>
           <button type="button" class="icon-btn" id="close-discover-btn" aria-label="Close">×</button>
         </header>
-        <p class="muted">Choose the device types to import. If the UniFi controller is connected, Fetch reads names and types from the controller.</p>
+        <p class="muted">Choose the device types to import, then fetch matching devices.</p>
         <label class="reassign-field">
           Location
           <select id="discover-location" required></select>
         </label>
+        <label class="discover-controller-option">
+          <input type="checkbox" id="discover-use-controller" />
+          Use UniFi controller for discovery
+        </label>
+        <p class="muted" id="discover-controller-hint">Reads adopted devices and clients from the saved controller instead of guessing types from a network scan.</p>
         <fieldset class="discover-types">
           <legend>Device types to import</legend>
           <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
