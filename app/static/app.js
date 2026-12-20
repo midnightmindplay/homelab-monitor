@@ -136,7 +136,10 @@ function render() {
           const methods = (host.connection_methods || [])
             .map((method, index) => {
               const label = method.label || method.type || "connect";
-              return `<button type="button" class="method-btn" data-action="connect" data-id="${host.id}" data-index="${index}">${escapeHtml(label)}</button>`;
+              return `<span class="method-chip">
+                <button type="button" class="method-btn" data-action="connect" data-id="${host.id}" data-index="${index}">${escapeHtml(label)}</button>
+                <button type="button" class="method-copy" data-action="copy-method" data-id="${host.id}" data-index="${index}" aria-label="Copy ${escapeHtml(label)}">Copy</button>
+              </span>`;
             })
             .join("");
           return `
@@ -156,6 +159,7 @@ function render() {
                 <button type="button" class="btn ghost" data-action="check" data-id="${host.id}">Check</button>
                 <button type="button" class="btn ghost" data-action="copy-ip" data-id="${host.id}">Copy address</button>
                 <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
+                <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
               </div>
             </article>
           `;
@@ -258,9 +262,20 @@ board.addEventListener("click", async (event) => {
       openDialog(host);
     } else if (action === "copy-ip") {
       await copyText(host.ip_or_hostname);
+    } else if (action === "delete") {
+      if (!window.confirm(`Delete ${host.name}?`)) return;
+      await api(`/api/hosts/${host.id}`, { method: "DELETE" });
+      await refresh();
+      showToast("Host deleted");
     } else if (action === "check") {
       button.disabled = true;
       await checkHost(host.id);
+    } else if (action === "copy-method") {
+      const method = host.connection_methods[Number(button.dataset.index)];
+      const href = connectionHref(method);
+      if (!href) return;
+      await copyText(href);
+      showToast(`Copied ${method.label || method.type} target`);
     } else if (action === "connect") {
       const method = host.connection_methods[Number(button.dataset.index)];
       const href = connectionHref(method);

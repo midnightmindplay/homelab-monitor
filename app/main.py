@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Response
@@ -16,14 +18,17 @@ APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
 
 CONNECTION_TYPES = ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "other"]
-
-app = FastAPI(title="Homelab Monitor", version="0.1.0")
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+CHECK_ALL_WORKERS = 8
 
 
-@app.on_event("startup")
-def on_startup() -> None:
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
     db.init_db()
+    yield
+
+
+app = FastAPI(title="Homelab Monitor", version="0.1.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
@@ -61,6 +66,16 @@ def list_hosts() -> list[dict]:
 @app.post("/api/hosts", response_model=HostRead, status_code=201)
 def create_host(payload: HostWrite) -> dict:
     return db.create_host(host_to_write_dict(payload))
+
+
+@app.post("/api/hosts/check", response_model=list[CheckResult])
+def check_all() -> list[CheckResult]:
+    hosts = db.list_hosts()
+    if not hosts:
+        return []
+    workers = min(CHECK_ALL_WORKERS, len(hosts))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(_run_check, hosts))
 
 
 @app.get("/api/hosts/{host_id}", response_model=HostRead)
@@ -110,8 +125,3 @@ def check_one(host_id: int) -> CheckResult:
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
     return _run_check(host)
-
-
-@app.post("/api/hosts/check", response_model=list[CheckResult])
-def check_all() -> list[CheckResult]:
-    return [_run_check(host) for host in db.list_hosts()]

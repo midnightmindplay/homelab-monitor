@@ -5,12 +5,14 @@ from __future__ import annotations
 import socket
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 from urllib.parse import urlparse
 
-DEFAULT_PORTS = (22, 80, 443, 8006, 3389, 5900)
+DEFAULT_PORTS = (22, 80, 443)
 TCP_TIMEOUT_SECONDS = 0.8
 PING_TIMEOUT_SECONDS = 2
+MAX_TCP_WORKERS = 8
 
 TYPE_PORTS = {
     "ssh": 22,
@@ -55,17 +57,20 @@ def candidate_endpoints(host: dict[str, Any]) -> list[tuple[str, int]]:
     primary_host, primary_port = _host_from_target(primary)
     add(primary_host or primary, primary_port)
 
+    inferred_ports = False
     for method in host.get("connection_methods") or []:
         target = str(method.get("target") or "")
         method_type = str(method.get("type") or "").lower()
         hostname, port = _host_from_target(target)
-        add(hostname or primary_host or primary, port or TYPE_PORTS.get(method_type))
+        chosen_port = port or TYPE_PORTS.get(method_type)
+        if chosen_port:
+            inferred_ports = True
+        add(hostname or primary_host or primary, chosen_port)
 
-    if not endpoints:
-        fallback_host = primary_host or primary
-        if fallback_host:
-            for port in DEFAULT_PORTS:
-                add(fallback_host, port)
+    fallback_host = primary_host or primary
+    if fallback_host and not inferred_ports and not primary_port:
+        for port in DEFAULT_PORTS:
+            add(fallback_host, port)
 
     return endpoints
 
@@ -101,16 +106,24 @@ def ping_check(hostname: str) -> tuple[bool, float | None, str]:
 
 
 def check_host(host: dict[str, Any]) -> dict[str, Any]:
+    endpoints = candidate_endpoints(host)
     failures: list[str] = []
-    for hostname, port in candidate_endpoints(host):
-        ok, latency_ms, detail = tcp_check(hostname, port)
-        if ok:
-            return {
-                "status": "up",
-                "latency_ms": latency_ms,
-                "detail": detail,
-            }
-        failures.append(detail)
+
+    if endpoints:
+        workers = min(MAX_TCP_WORKERS, len(endpoints))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(tcp_check, hostname, port) for hostname, port in endpoints
+            ]
+            for future in as_completed(futures):
+                ok, latency_ms, detail = future.result()
+                if ok:
+                    return {
+                        "status": "up",
+                        "latency_ms": latency_ms,
+                        "detail": detail,
+                    }
+                failures.append(detail)
 
     hostname = host.get("ip_or_hostname") or ""
     parsed_host, _ = _host_from_target(hostname)

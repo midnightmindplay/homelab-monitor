@@ -7,7 +7,7 @@ Local web app for organizing homelab hosts by location or hardware type, storing
 - **FastAPI** serves a JSON API and a static frontend.
 - **SQLite** stores hosts in `data/homelab.db`.
 - The browser UI talks to `/api/*` for CRUD, grouping, and status checks.
-- Status checks try TCP connect against ports inferred from the host address and connection methods, then fall back to ping.
+- Status checks try TCP connect against ports inferred from the host address and connection methods, in parallel, then fall back to ping. **Check all** runs those probes concurrently.
 
 ### Data model
 
@@ -53,8 +53,8 @@ The SQLite file is created automatically on first start.
 - **Add host** to create a machine with location, hardware type, tags, and connection methods.
 - Group the board by **location** or **hardware type**.
 - **Check** one host or **Check all** to refresh up/down status.
-- HTTP/HTTPS/Proxmox buttons open in a new tab. Other methods copy a connection URI to the clipboard.
-- Edit or delete a host from its card or the edit dialog.
+- HTTP/HTTPS/Proxmox buttons open in a new tab. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
+- Edit or delete a host from its card or the edit dialog. Changing a host address or connection methods clears the previous check result.
 
 ## API
 

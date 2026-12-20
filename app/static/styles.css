@@ -216,10 +216,20 @@ h1 {
 }
 
 .tag,
-.method-btn {
+.method-btn,
+.method-copy {
   border-radius: 999px;
   padding: 6px 10px;
   font-size: 0.82rem;
+}
+
+.method-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-elev);
 }
 
 .tag {
@@ -227,11 +237,17 @@ h1 {
   color: var(--accent);
 }
 
-.method-btn {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
+.method-btn,
+.method-copy {
+  background: transparent;
+  border: 0;
   color: var(--text);
   cursor: pointer;
+}
+
+.method-copy {
+  border-left: 1px solid var(--line);
+  color: var(--muted);
 }
 
 .card-actions {
