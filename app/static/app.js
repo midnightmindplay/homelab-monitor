@@ -545,17 +545,13 @@ function renderVendorFields(vendor, fields = {}) {
     container.innerHTML = "";
     hint.textContent = "";
     docs.hidden = true;
-    docs.removeAttribute("href");
+    docs.dataset.docsUrl = "";
     return;
   }
   form.hidden = false;
   hint.textContent = vendor.hint || "";
   docs.hidden = !vendor.docs_url;
-  if (vendor.docs_url) {
-    docs.href = vendor.docs_url;
-  } else {
-    docs.removeAttribute("href");
-  }
+  docs.dataset.docsUrl = vendor.docs_url || "";
   container.innerHTML = vendor.fields
     .map((field) => {
       const secret = Boolean(field.secret);
@@ -1486,6 +1482,13 @@ function closeDiscoverDialog() {
   discoverDialog.close();
   document.getElementById("discover-error").hidden = true;
 }
+
+document.getElementById("vendor-docs-btn").addEventListener("click", () => {
+  const url = document.getElementById("vendor-docs-btn").dataset.docsUrl;
+  if (url) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+});
 
 document.getElementById("discover-vendor").addEventListener("change", () => {
   const vendor = selectedVendor();
