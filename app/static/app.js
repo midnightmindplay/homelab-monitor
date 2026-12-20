@@ -404,9 +404,22 @@ function fillSelect(id, values, selected = "") {
   select.disabled = values.length === 0;
 }
 
+function isDiscoveredType(item) {
+  return item?.name === "Discovered" || item?.group_name === "Discovered";
+}
+
+function visibleDeviceTypes() {
+  return (state.catalogs.device_types || []).filter((item) => !isDiscoveredType(item));
+}
+
+function syncDiscoveredTypeSelect(select) {
+  if (!select) return;
+  select.classList.toggle("discovered-type", select.id === "field-device-type" && select.value === "Discovered");
+}
+
 function fillDeviceTypeSelect(id, selected = "") {
   const select = document.getElementById(id);
-  const types = state.catalogs.device_types || [];
+  const types = visibleDeviceTypes();
   const groups = new Map();
   for (const item of types) {
     const group = item.group_name || "Ungrouped";
@@ -414,6 +427,9 @@ function fillDeviceTypeSelect(id, selected = "") {
     groups.get(group).push(item.name);
   }
   const parts = [`<option value="">Select…</option>`];
+  if (id === "field-device-type" && selected === "Discovered") {
+    parts.push(`<option value="Discovered" selected hidden disabled>Discovered</option>`);
+  }
   for (const [group, names] of groups.entries()) {
     parts.push(`<optgroup label="${escapeHtml(group)}">`);
     for (const name of names) {
@@ -424,7 +440,8 @@ function fillDeviceTypeSelect(id, selected = "") {
     parts.push("</optgroup>");
   }
   select.innerHTML = parts.join("");
-  select.disabled = types.length === 0;
+  select.disabled = types.length === 0 && selected !== "Discovered";
+  syncDiscoveredTypeSelect(select);
 }
 
 function visibleDeviceTypeGroups() {
@@ -547,20 +564,19 @@ function renderCatalogs() {
   });
 
   const typeList = document.querySelector('[data-catalog-list="device-types"]');
-  const types = state.catalogs.device_types || [];
-  const grouped = new Map();
-  for (const item of types) {
-    const group = item.group_name || "Ungrouped";
-    if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group).push(item);
-  }
-  const hasDiscoveredGroup = (state.catalogs.device_type_groups || []).some((item) => item.name === "Discovered");
-  if (hasDiscoveredGroup && !grouped.has("Discovered")) grouped.set("Discovered", []);
-  if (!types.length && !hasDiscoveredGroup) {
+  const types = visibleDeviceTypes();
+  if (!types.length) {
     typeList.innerHTML = `<p class="muted">No device types yet. Add a group, then add types under it.</p>`;
     return;
   }
-  const orderedGroups = orderedDeviceTypeGroupNames();
+  const grouped = new Map();
+  for (const item of types) {
+    const group = item.group_name || "Ungrouped";
+    if (group === "Discovered") continue;
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group).push(item);
+  }
+  const orderedGroups = visibleDeviceTypeGroups().map((item) => item.name);
   for (const group of grouped.keys()) {
     if (!orderedGroups.includes(group)) orderedGroups.push(group);
   }
@@ -569,8 +585,7 @@ function renderCatalogs() {
     .filter((group) => grouped.has(group))
     .map((group) => {
       const items = grouped.get(group) || [];
-      const pinned = group === "Discovered";
-      const collapsed = !pinned && state.collapsedConfigGroups.has(group);
+      const collapsed = state.collapsedConfigGroups.has(group);
       const rows = items
         .map(
           (item) => `
@@ -580,9 +595,7 @@ function renderCatalogs() {
               <div class="config-device-actions">
                 <select data-device-type-group="${item.id}">
                   ${item.group_name ? "" : `<option value="" selected>Ungrouped</option>`}
-                  ${(item.group_name === "Discovered"
-                    ? state.catalogs.device_type_groups || []
-                    : visibleDeviceTypeGroups())
+                  ${visibleDeviceTypeGroups()
                     .map(
                       (entry) =>
                         `<option value="${escapeHtml(entry.name)}" ${entry.name === item.group_name ? "selected" : ""}>${escapeHtml(entry.name)}</option>`
@@ -596,10 +609,6 @@ function renderCatalogs() {
         )
         .join("");
       const groupId = groupIds.get(group) || "";
-      const alertClass = pinned && items.length ? " discovered-alert" : "";
-      if (pinned) {
-        return `<section class="catalog-group pinned${alertClass}" data-sort-group="${escapeHtml(group)}"><h4>${escapeHtml(group)} (${items.length})</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}">${rows}</div></section>`;
-      }
       return `<section class="catalog-group${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)} (${items.length})</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
     })
     .join("");
@@ -632,13 +641,14 @@ function renderConfig() {
           const methods = (host.connection_methods || [])
             .map((method) => {
               const label = method.label || method.type || "method";
-              return `<li>${escapeHtml(label)} · ${escapeHtml(method.type || "")} · ${escapeHtml(method.target || "")}</li>`;
+              return `<li>${escapeHtml(label)} · ${escapeHtml(method.target || "")}</li>`;
             })
             .join("");
+          const discovered = (host.device_type || "") === "Discovered";
           return `
-            <div class="config-device" draggable="true" data-sort-item data-sort-id="${host.id}">
+            <div class="config-device${discovered ? " discovered-device" : ""}" draggable="true" data-sort-item data-sort-id="${host.id}">
               <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-              <div>
+              <div class="config-device-body">
                 <div class="config-device-line">
                   <strong>${escapeHtml(host.name)}</strong>
                   <span>${escapeHtml(host.ip_or_hostname)}</span>
@@ -966,7 +976,7 @@ async function persistSort(list) {
   }
   const expected =
     kind === "device-types"
-      ? (state.catalogs.device_types || [])
+      ? visibleDeviceTypes()
           .filter((item) => (item.group_name || "Ungrouped") === (list.dataset.sortGroup || ""))
           .map((item) => item.id)
       : kind === "device-type-groups"
@@ -1067,6 +1077,10 @@ document.getElementById("view-config").addEventListener("click", (event) => {
   renderCatalogs();
 });
 
+document.getElementById("field-device-type").addEventListener("change", (event) => {
+  syncDiscoveredTypeSelect(event.target);
+});
+
 document.getElementById("view-config").addEventListener("change", async (event) => {
   const select = event.target.closest("select[data-device-type-group]");
   if (!select) return;
@@ -1108,7 +1122,7 @@ function fillReassignSelect(key, currentName, replacements) {
   const select = document.getElementById("reassign-select");
   if (key === "device-types") {
     const groups = new Map();
-    for (const item of state.catalogs.device_types || []) {
+    for (const item of visibleDeviceTypes()) {
       if (item.name === currentName) continue;
       const group = item.group_name || "Ungrouped";
       if (!groups.has(group)) groups.set(group, []);

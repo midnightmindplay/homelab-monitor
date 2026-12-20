@@ -289,18 +289,27 @@ select {
 
 .config-device {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   align-items: flex-start;
   padding: 10px 0 10px 16px;
   border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.config-device-body {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
 }
 
 .config-device-line {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 10px;
   align-items: baseline;
+  text-align: left;
 }
 
 .config-device-line span {
@@ -309,10 +318,25 @@ select {
 
 .config-method-list {
   margin: 6px 0 0;
-  padding: 0 0 0 18px;
+  padding: 0;
   color: var(--muted);
   display: grid;
   gap: 2px;
+  text-align: left;
+  list-style: none;
+}
+
+.config-device.discovered-device,
+.config-device.discovered-device strong,
+.config-device.discovered-device span,
+.config-device.discovered-device li,
+.config-device.discovered-device .muted {
+  color: var(--danger);
+}
+
+#field-device-type.discovered-type {
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .config-location-group .config-device:first-of-type {
@@ -324,6 +348,7 @@ select {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .submenu {
@@ -398,14 +423,6 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.catalog-group.pinned {
-  cursor: default;
-}
-
-.catalog-group.discovered-alert h4 {
-  color: var(--danger);
 }
 
 .catalog-group-items {
