@@ -117,6 +117,26 @@ class HostRead(HostWrite):
     updated_at: str
 
 
+class DiscoverRequest(BaseModel):
+    location: str = Field(min_length=1, max_length=120)
+    device_type: str = Field(min_length=1, max_length=80)
+
+    @field_validator("location", "device_type")
+    @classmethod
+    def strip_fields(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        return stripped
+
+
+class DiscoverResult(BaseModel):
+    scanned: int
+    found: int
+    added: list[HostRead]
+    skipped: list[str]
+
+
 class TcpPingRequest(BaseModel):
     target: str | None = Field(default=None, max_length=500)
 

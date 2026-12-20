@@ -146,7 +146,10 @@
       </form>
 
       <div class="config-card">
-        <h3>Devices</h3>
+        <div class="methods-header">
+          <h3>Devices</h3>
+          <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+        </div>
         <div id="config-device-list" class="config-device-list"></div>
       </div>
       </div>
@@ -219,6 +222,31 @@
           <div class="dialog-footer-right">
             <button type="button" class="btn ghost" id="cancel-reassign-btn">Cancel</button>
             <button type="submit" class="btn danger" id="confirm-reassign-btn">Reassign and delete</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="discover-dialog">
+      <form id="discover-form" method="dialog">
+        <header class="dialog-header">
+          <h2>Discover network devices</h2>
+          <button type="button" class="icon-btn" id="close-discover-btn" aria-label="Close">×</button>
+        </header>
+        <p class="muted">Scan the local network and add newly found devices under Config Devices.</p>
+        <label class="reassign-field">
+          Location
+          <select id="discover-location" required></select>
+        </label>
+        <label class="reassign-field">
+          Device type
+          <select id="discover-device-type" required></select>
+        </label>
+        <p id="discover-error" class="form-error" hidden></p>
+        <footer class="dialog-footer">
+          <div class="dialog-footer-right">
+            <button type="button" class="btn ghost" id="cancel-discover-btn">Cancel</button>
+            <button type="submit" class="btn primary" id="confirm-discover-btn">Scan and add</button>
           </div>
         </footer>
       </form>

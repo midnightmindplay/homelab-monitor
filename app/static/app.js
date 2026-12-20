@@ -16,6 +16,8 @@ const configDeviceList = document.getElementById("config-device-list");
 const dialog = document.getElementById("host-dialog");
 const reassignDialog = document.getElementById("reassign-dialog");
 const reassignForm = document.getElementById("reassign-form");
+const discoverDialog = document.getElementById("discover-dialog");
+const discoverForm = document.getElementById("discover-form");
 const form = document.getElementById("host-form");
 const methodsList = document.getElementById("methods-list");
 const configForm = document.getElementById("config-form");
@@ -400,6 +402,15 @@ function fillCatalogDropdowns(selected = {}) {
   fillDeviceTypeSelect(
     "field-device-type",
     selected.device_type ?? document.getElementById("field-device-type").value
+  );
+  fillSelect(
+    "discover-location",
+    state.meta.locations,
+    document.getElementById("discover-location").value
+  );
+  fillDeviceTypeSelect(
+    "discover-device-type",
+    document.getElementById("discover-device-type").value
   );
   const groupSelect = document.querySelector('.catalog-form[data-catalog="device-types"] select[name="group"]');
   if (groupSelect) {
@@ -1000,6 +1011,46 @@ configForm.addEventListener("submit", async (event) => {
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
+  }
+});
+
+function closeDiscoverDialog() {
+  discoverDialog.close();
+  document.getElementById("discover-error").hidden = true;
+}
+
+document.getElementById("discover-devices-btn").addEventListener("click", () => {
+  fillCatalogDropdowns();
+  document.getElementById("discover-error").hidden = true;
+  discoverDialog.showModal();
+});
+document.getElementById("close-discover-btn").addEventListener("click", closeDiscoverDialog);
+document.getElementById("cancel-discover-btn").addEventListener("click", closeDiscoverDialog);
+discoverForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.getElementById("discover-error");
+  const button = document.getElementById("confirm-discover-btn");
+  const location = document.getElementById("discover-location").value.trim();
+  const deviceType = document.getElementById("discover-device-type").value.trim();
+  if (!location || !deviceType) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a location and device type first";
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api("/api/hosts/discover", {
+      method: "POST",
+      body: JSON.stringify({ location, device_type: deviceType }),
+    });
+    closeDiscoverDialog();
+    await refresh();
+    showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
+  } catch (error) {
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 

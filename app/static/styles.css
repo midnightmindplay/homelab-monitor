@@ -609,10 +609,15 @@ dialog::backdrop {
 }
 
 #host-form,
-#reassign-form {
+#reassign-form,
+#discover-form {
   padding: 18px;
   display: grid;
   gap: 16px;
+}
+
+#discover-dialog {
+  width: min(480px, calc(100vw - 24px));
 }
 
 #reassign-dialog {

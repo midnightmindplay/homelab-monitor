@@ -14,12 +14,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.checker import check_method, tcp_ping
+from app.discover import discover_devices
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
     CatalogResponse,
     CatalogWrite,
     CheckResult,
+    DiscoverRequest,
+    DiscoverResult,
     HostRead,
     HostWrite,
     MetaResponse,
@@ -263,6 +266,56 @@ def list_hosts() -> list[dict]:
 def create_host(payload: HostWrite) -> dict:
     _validate_host_catalogs(payload)
     return db.create_host(host_to_write_dict(payload))
+
+
+@app.post("/api/hosts/discover", response_model=DiscoverResult)
+def discover_hosts(payload: DiscoverRequest) -> dict:
+    _validate_host_catalogs(
+        HostWrite(
+            name="discover",
+            location=payload.location,
+            device_type=payload.device_type,
+            ip_or_hostname="0.0.0.0",
+        )
+    )
+    existing = {
+        host["ip_or_hostname"]
+        for host in db.list_hosts()
+    }
+    found = discover_devices()
+    added = []
+    skipped = []
+    for device in found:
+        address = device["ip_or_hostname"]
+        if address in existing:
+            skipped.append(address)
+            continue
+        created = db.create_host(
+            {
+                "name": device["name"],
+                "location": payload.location,
+                "device_type": payload.device_type,
+                "model": "",
+                "ip_or_hostname": address,
+                "tags": ["discovered"],
+                "connection_methods": [
+                    {
+                        "type": "ping",
+                        "target": address,
+                        "label": "Ping",
+                        "poll_interval_seconds": 60,
+                    }
+                ],
+            }
+        )
+        added.append(created)
+        existing.add(address)
+    return {
+        "scanned": len(found) + len(skipped),
+        "found": len(found),
+        "added": added,
+        "skipped": skipped,
+    }
 
 
 @app.post("/api/hosts/check", response_model=list[CheckResult])
