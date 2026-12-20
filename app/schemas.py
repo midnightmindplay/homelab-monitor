@@ -132,6 +132,12 @@ class DiscoverRequest(BaseModel):
     location: str = Field(min_length=1, max_length=120)
     device_types: list[DiscoverCategory] = Field(min_length=1)
     use_controller: bool = False
+    integration: str = Field(default="", max_length=40)
+
+    @field_validator("integration")
+    @classmethod
+    def strip_integration(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("location")
     @classmethod

@@ -4,6 +4,7 @@ const state = {
   catalogs: { locations: [], device_type_groups: [], device_types: [] },
   controller: { url: "https://192.168.1.1", username: "", site: "", has_api_key: false, has_password: false, configured: false },
   discovery: { vendor: "", vendors: [], fields: {}, configured: false, name: "" },
+  integrations: { categories: [], catalog: [], saved: [] },
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -23,9 +24,9 @@ const configDeviceList = document.getElementById("config-device-list");
 const dialog = document.getElementById("host-dialog");
 const reassignDialog = document.getElementById("reassign-dialog");
 const reassignForm = document.getElementById("reassign-form");
-const discoverDialog = document.getElementById("discover-dialog");
 const discoverForm = document.getElementById("discover-form");
 const apiKeysDialog = document.getElementById("api-keys-dialog");
+const integrationForm = document.getElementById("integration-form");
 const form = document.getElementById("host-form");
 const methodsList = document.getElementById("methods-list");
 const configForm = document.getElementById("config-form");
@@ -507,6 +508,7 @@ function fillCatalogDropdowns(selected = {}) {
     state.meta.locations,
     document.getElementById("discover-location").value
   );
+  fillDiscoverSources();
   const groupSelect = document.querySelector('.catalog-form[data-catalog="device-types"] select[name="group"]');
   if (groupSelect) {
     fillGroupSelect(groupSelect, groupSelect.value);
@@ -520,36 +522,71 @@ function setConfigView(view) {
   });
   document.getElementById("config-panel-locations").hidden = view !== "locations";
   document.getElementById("config-panel-device-types").hidden = view !== "device-types";
-  document.getElementById("config-panel-controller").hidden = view !== "controller";
+  document.getElementById("config-panel-integrations").hidden = view !== "integrations";
+  document.getElementById("config-panel-discover").hidden = view !== "discover";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
   if (view !== "devices") {
     setAddDeviceFormVisible(false);
   }
-  if (view === "controller") {
-    fillControllerForm();
+  if (view !== "integrations") {
+    setIntegrationFormVisible(false);
+  }
+  if (view === "integrations") {
+    renderIntegrationList();
+  }
+  if (view === "discover") {
+    fillDiscoverSources();
   }
 }
 
-function selectedVendor() {
-  const vendors = state.discovery.vendors || [];
-  const vendorId = document.getElementById("discover-vendor")?.value || state.discovery.vendor || "";
-  return vendors.find((item) => item.id === vendorId) || null;
+function integrationCatalog() {
+  return state.integrations.catalog || [];
+}
+
+function selectedIntegration() {
+  const vendorId = document.getElementById("integration-provider")?.value || "";
+  return integrationCatalog().find((item) => item.id === vendorId) || null;
+}
+
+function savedIntegration(vendorId) {
+  return (state.integrations.saved || []).find((item) => item.vendor === vendorId) || null;
+}
+
+function categoryLabel(categoryId) {
+  const match = (state.integrations.categories || []).find((item) => item.id === categoryId);
+  return match ? match.name : categoryId;
+}
+
+function fillDiscoverSources() {
+  const select = document.getElementById("discover-source");
+  if (!select) {
+    return;
+  }
+  const current = select.value || "local";
+  const sources = [{ id: "local", name: "Local network scan" }].concat(
+    (state.integrations.saved || [])
+      .filter((item) => item.discover && item.configured)
+      .map((item) => ({ id: item.vendor, name: item.name }))
+  );
+  select.innerHTML = sources
+    .map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === current ? "selected" : ""}>${escapeHtml(item.name)}</option>`)
+    .join("");
+  if (![...select.options].some((option) => option.value === current)) {
+    select.value = "local";
+  }
 }
 
 function renderVendorFields(vendor, fields = {}) {
-  const form = document.getElementById("controller-form");
   const hint = document.getElementById("vendor-hint");
   const container = document.getElementById("vendor-fields");
   const docs = document.getElementById("vendor-docs-btn");
   if (!vendor) {
-    form.hidden = true;
     container.innerHTML = "";
     hint.textContent = "";
     docs.hidden = true;
     docs.dataset.docsUrl = "";
     return;
   }
-  form.hidden = false;
   hint.textContent = vendor.hint || "";
   docs.hidden = !vendor.docs_url;
   docs.dataset.docsUrl = vendor.docs_url || "";
@@ -577,29 +614,90 @@ function renderVendorFields(vendor, fields = {}) {
     .join("");
 }
 
-function fillControllerForm() {
-  const discovery = state.discovery || {};
-  const select = document.getElementById("discover-vendor");
-  const vendors = discovery.vendors || [];
-  select.innerHTML = [`<option value="">Select vendor…</option>`]
+function fillIntegrationProviders(categoryId, selectedId = "") {
+  const select = document.getElementById("integration-provider");
+  const providers = integrationCatalog().filter((item) => item.category === categoryId);
+  select.innerHTML = [`<option value="">Select provider…</option>`]
     .concat(
-      vendors.map(
+      providers.map(
         (item) =>
-          `<option value="${escapeHtml(item.id)}" ${item.id === discovery.vendor ? "selected" : ""}>${escapeHtml(item.name)}</option>`
+          `<option value="${escapeHtml(item.id)}" ${item.id === selectedId ? "selected" : ""}>${escapeHtml(item.name)}</option>`
       )
     )
     .join("");
-  const vendor = vendors.find((item) => item.id === (select.value || discovery.vendor)) || null;
-  renderVendorFields(vendor, discovery.fields || {});
+}
+
+function fillIntegrationForm(vendorId = "") {
+  const categorySelect = document.getElementById("integration-category");
+  const categories = state.integrations.categories || [];
+  const saved = vendorId ? savedIntegration(vendorId) : null;
+  const vendor = vendorId ? integrationCatalog().find((item) => item.id === vendorId) : null;
+  const categoryId = vendor?.category || categorySelect.value || categories[0]?.id || "network";
+  categorySelect.innerHTML = categories
+    .map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === categoryId ? "selected" : ""}>${escapeHtml(item.name)}</option>`)
+    .join("");
+  fillIntegrationProviders(categoryId, vendorId);
+  renderVendorFields(vendor, saved?.fields || {});
+  document.getElementById("integration-form-title").textContent = vendor ? `Edit ${vendor.name}` : "Add integration";
   const status = document.getElementById("controller-status");
   if (!vendor) {
-    status.textContent = "Pick a hardware vendor to enter API connection details.";
+    status.textContent = "Pick a category and provider to enter API connection details.";
     return;
   }
-  if (discovery.configured) {
-    status.textContent = `${vendor.name} settings are saved. Test the connection to read devices.`;
-  } else {
-    status.textContent = `Enter the ${vendor.name} API details, then save and test the connection.`;
+  status.textContent = saved?.configured
+    ? `${vendor.name} settings are saved. Test the connection to confirm access.`
+    : `Enter the ${vendor.name} API details, then save and test the connection.`;
+}
+
+function renderIntegrationList() {
+  const list = document.getElementById("integration-list");
+  const saved = state.integrations.saved || [];
+  if (!saved.length) {
+    list.innerHTML = `<p class="muted">No integrations saved yet. Add a network controller, platform, or cloud monitoring connection.</p>`;
+    return;
+  }
+  const groups = new Map();
+  for (const item of saved) {
+    const key = item.category || "network";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const order = (state.integrations.categories || []).map((item) => item.id);
+  list.innerHTML = [...groups.entries()]
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+    .map(
+      ([category, items]) => `
+        <section class="integration-group">
+          <h4>${escapeHtml(categoryLabel(category))}</h4>
+          ${items
+            .map(
+              (item) => `
+                <article class="integration-card">
+                  <div>
+                    <strong>${escapeHtml(item.name)}</strong>
+                    <div class="muted">${escapeHtml(item.url || "Saved connection")} · ${item.configured ? "Ready" : "Needs details"}</div>
+                  </div>
+                  <div class="integration-card-actions">
+                    <button type="button" class="btn ghost" data-integration-test="${escapeHtml(item.vendor)}">Test</button>
+                    <button type="button" class="btn" data-integration-edit="${escapeHtml(item.vendor)}">Edit</button>
+                  </div>
+                </article>
+              `
+            )
+            .join("")}
+        </section>
+      `
+    )
+    .join("");
+}
+
+function setIntegrationFormVisible(visible) {
+  integrationForm.hidden = !visible;
+  const button = document.getElementById("add-integration-btn");
+  button.setAttribute("aria-expanded", visible ? "true" : "false");
+  if (!visible) {
+    document.getElementById("controller-error").hidden = true;
+    document.getElementById("vendor-fields").innerHTML = "";
   }
 }
 
@@ -911,24 +1009,32 @@ function readConfigForm() {
 }
 
 async function refresh() {
-  const [hosts, meta, catalogs, controller, discovery] = await Promise.all([
+  const [hosts, meta, catalogs, controller, discovery, integrations] = await Promise.all([
     api("/api/hosts"),
     api("/api/meta"),
     api("/api/catalogs"),
     api("/api/controller"),
     api("/api/discovery/settings"),
+    api("/api/integrations"),
   ]);
   state.hosts = hosts;
   state.meta = meta;
   state.catalogs = catalogs;
   state.controller = controller;
   state.discovery = discovery;
+  state.integrations = integrations;
   if (dragSession) {
     renderDashboard();
     renderDevices();
     return;
   }
   render();
+  if (state.view === "config" && state.configView === "integrations" && integrationForm.hidden) {
+    renderIntegrationList();
+  }
+  if (state.view === "config" && state.configView === "discover") {
+    fillDiscoverSources();
+  }
 }
 
 async function checkHost(id) {
@@ -1480,7 +1586,6 @@ configForm.addEventListener("submit", async (event) => {
 });
 
 function closeDiscoverDialog() {
-  discoverDialog.close();
   document.getElementById("discover-error").hidden = true;
 }
 
@@ -1532,33 +1637,81 @@ document.getElementById("vendor-docs-btn").addEventListener("click", () => {
   }
 });
 
-document.getElementById("discover-vendor").addEventListener("change", () => {
-  const vendor = selectedVendor();
-  const fields = vendor && vendor.id === state.discovery.vendor ? state.discovery.fields || {} : {};
-  renderVendorFields(vendor, fields);
-  const status = document.getElementById("controller-status");
-  status.textContent = vendor
-    ? `Enter the ${vendor.name} API details, then save and test the connection.`
-    : "Pick a hardware vendor to enter API connection details.";
+document.getElementById("add-integration-btn").addEventListener("click", () => {
+  const show = integrationForm.hidden;
+  if (show) {
+    fillIntegrationForm();
+    setIntegrationFormVisible(true);
+    return;
+  }
+  setIntegrationFormVisible(false);
 });
 
-document.getElementById("controller-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const errorEl = document.getElementById("controller-error");
-  errorEl.hidden = true;
-  const vendor = document.getElementById("discover-vendor").value;
-  if (!vendor) {
-    errorEl.hidden = false;
-    errorEl.textContent = "Select a hardware vendor first";
+document.getElementById("cancel-integration-btn").addEventListener("click", () => {
+  setIntegrationFormVisible(false);
+});
+
+document.getElementById("integration-category").addEventListener("change", () => {
+  fillIntegrationProviders(document.getElementById("integration-category").value);
+  renderVendorFields(null);
+  document.getElementById("controller-status").textContent = "Pick a provider to enter API connection details.";
+});
+
+document.getElementById("integration-provider").addEventListener("change", () => {
+  const vendor = selectedIntegration();
+  const saved = vendor ? savedIntegration(vendor.id) : null;
+  renderVendorFields(vendor, saved?.fields || {});
+  document.getElementById("integration-form-title").textContent = vendor ? `Edit ${vendor.name}` : "Add integration";
+  document.getElementById("controller-status").textContent = vendor
+    ? saved?.configured
+      ? `${vendor.name} settings are saved. Test the connection to confirm access.`
+      : `Enter the ${vendor.name} API details, then save and test the connection.`
+    : "Pick a provider to enter API connection details.";
+});
+
+document.getElementById("integration-list").addEventListener("click", async (event) => {
+  const edit = event.target.closest("button[data-integration-edit]");
+  const test = event.target.closest("button[data-integration-test]");
+  if (edit) {
+    fillIntegrationForm(edit.dataset.integrationEdit);
+    setIntegrationFormVisible(true);
+    return;
+  }
+  if (!test) {
     return;
   }
   try {
-    state.discovery = await api("/api/discovery/settings", {
+    const result = await api(`/api/integrations/${test.dataset.integrationTest}/test`, { method: "POST" });
+    const vendor = integrationCatalog().find((item) => item.id === test.dataset.integrationTest);
+    showToast(
+      vendor?.category === "monitoring"
+        ? `${vendor.name} connection works`
+        : `Connected to ${result.url}. Read ${result.devices} device${result.devices === 1 ? "" : "s"}.`
+    );
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+integrationForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.getElementById("controller-error");
+  errorEl.hidden = true;
+  const vendor = document.getElementById("integration-provider").value;
+  if (!vendor) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a provider first";
+    return;
+  }
+  try {
+    state.integrations = await api(`/api/integrations/${vendor}`, {
       method: "PUT",
       body: JSON.stringify({ vendor, fields: readVendorFields() }),
     });
-    fillControllerForm();
-    showToast("Vendor settings saved");
+    setIntegrationFormVisible(false);
+    renderIntegrationList();
+    fillDiscoverSources();
+    showToast("Integration saved");
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
@@ -1569,22 +1722,24 @@ document.getElementById("controller-test-btn").addEventListener("click", async (
   const errorEl = document.getElementById("controller-error");
   const status = document.getElementById("controller-status");
   errorEl.hidden = true;
-  const vendor = document.getElementById("discover-vendor").value;
+  const vendor = document.getElementById("integration-provider").value;
   if (!vendor) {
     errorEl.hidden = false;
-    errorEl.textContent = "Select a hardware vendor first";
+    errorEl.textContent = "Select a provider first";
     return;
   }
   try {
-    state.discovery = await api("/api/discovery/settings", {
+    state.integrations = await api(`/api/integrations/${vendor}`, {
       method: "PUT",
       body: JSON.stringify({ vendor, fields: readVendorFields() }),
     });
-    const result = await api("/api/discovery/test", { method: "POST" });
-    state.discovery = await api("/api/discovery/settings");
-    fillControllerForm();
-    status.textContent = `Connected to ${result.url}. Read ${result.devices} device${result.devices === 1 ? "" : "s"} and ${result.clients} client${result.clients === 1 ? "" : "s"}.`;
-    showToast("Controller connection works");
+    const result = await api(`/api/integrations/${vendor}/test`, { method: "POST" });
+    const selected = selectedIntegration();
+    status.textContent =
+      selected?.category === "monitoring"
+        ? `Connected to ${result.url}.`
+        : `Connected to ${result.url}. Read ${result.devices} device${result.devices === 1 ? "" : "s"} and ${result.clients} client${result.clients === 1 ? "" : "s"}.`;
+    showToast("Integration connection works");
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
@@ -1625,33 +1780,15 @@ document.getElementById("api-keys-list").addEventListener("click", async (event)
   }
 });
 
-document.getElementById("discover-devices-btn").addEventListener("click", () => {
-  fillCatalogDropdowns();
-  document.getElementById("discover-error").hidden = true;
-  discoverForm.querySelectorAll('input[name="device_types"]').forEach((input) => {
-    input.checked = false;
-  });
-  const controllerBox = document.getElementById("discover-use-controller");
-  const controllerHint = document.getElementById("discover-controller-hint");
-  const controllerReady = Boolean(state.discovery && state.discovery.configured);
-  controllerBox.checked = controllerReady;
-  controllerBox.disabled = false;
-  controllerHint.textContent = controllerReady
-    ? `Reads devices from the saved ${state.discovery.name || "controller"} API instead of guessing types from a network scan.`
-    : "Pick a hardware vendor and save its API settings in Config → Discover before using this option.";
-  discoverDialog.showModal();
-});
-document.getElementById("close-discover-btn").addEventListener("click", closeDiscoverDialog);
-document.getElementById("cancel-discover-btn").addEventListener("click", closeDiscoverDialog);
 discoverForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById("discover-error");
   const button = document.getElementById("confirm-discover-btn");
   const location = document.getElementById("discover-location").value.trim();
+  const source = document.getElementById("discover-source").value;
   const deviceTypes = [...discoverForm.querySelectorAll('input[name="device_types"]:checked')].map(
     (input) => input.value
   );
-  const useController = document.getElementById("discover-use-controller").checked;
   if (!location) {
     errorEl.hidden = false;
     errorEl.textContent = "Select a location first";
@@ -1662,18 +1799,18 @@ discoverForm.addEventListener("submit", async (event) => {
     errorEl.textContent = "Select at least one device type to import";
     return;
   }
-  if (useController && !(state.discovery && state.discovery.configured)) {
-    errorEl.hidden = false;
-    errorEl.textContent = "Pick a hardware vendor and save its API settings in Config → Discover first";
-    return;
-  }
   button.disabled = true;
+  errorEl.hidden = true;
   try {
     const result = await api("/api/hosts/discover", {
       method: "POST",
-      body: JSON.stringify({ location, device_types: deviceTypes, use_controller: useController }),
+      body: JSON.stringify({
+        location,
+        device_types: deviceTypes,
+        use_controller: source !== "local",
+        integration: source === "local" ? "" : source,
+      }),
     });
-    closeDiscoverDialog();
     await refresh();
     showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
   } catch (error) {
@@ -1699,6 +1836,7 @@ document.getElementById("delete-host-btn").addEventListener("click", async () =>
 
 resetConfigForm();
 setAddDeviceFormVisible(false);
+setIntegrationFormVisible(false);
 setConfigView("locations");
 setView("dashboard");
 refresh().catch((error) => {

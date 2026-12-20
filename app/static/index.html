@@ -73,7 +73,7 @@
       <div class="view-toolbar">
         <div>
           <h2>Config</h2>
-          <p class="muted">Build location and grouped device type options first, then add devices. Model is free text.</p>
+          <p class="muted">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
         </div>
       </div>
 
@@ -81,7 +81,8 @@
         <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
         <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
         <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
-        <button type="button" class="menu-btn submenu-end" data-config-view="controller">Discover</button>
+        <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
+        <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
       </nav>
 
       <section id="config-panel-locations" class="config-card catalog-panel">
@@ -109,32 +110,68 @@
         <div class="catalog-list grouped" data-catalog-list="device-types" data-sort-list="device-type-groups"></div>
       </section>
 
-      <section id="config-panel-controller" class="config-card catalog-panel" hidden>
+      <section id="config-panel-integrations" class="config-card catalog-panel" hidden>
         <div class="methods-header">
-          <h3>Discover</h3>
+          <h3>Integrations</h3>
           <div class="toolbar-group">
             <button type="button" class="btn primary" id="show-api-keys-btn">Show saved API keys</button>
-            <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+            <button type="button" class="btn primary" id="add-integration-btn" aria-controls="integration-form" aria-expanded="false">+ Add integration</button>
           </div>
         </div>
-        <p>If your controller supports API integration pick your hardware vendor.</p>
-        <div class="discover-vendor-row">
-          <label class="discover-vendor-field">
-            Hardware vendor
-            <select id="discover-vendor">
-              <option value="">Select vendor…</option>
-            </select>
+        <p class="muted">Save API connections for network controllers, platforms such as Proxmox or Nutanix, and cloud monitoring.</p>
+        <div id="integration-list" class="integration-list"></div>
+        <form id="integration-form" class="form-grid config-add-form" hidden>
+          <h3 class="full" id="integration-form-title">Add integration</h3>
+          <label>
+            Category
+            <select id="integration-category" required></select>
           </label>
-          <button type="button" class="btn primary" id="vendor-docs-btn" hidden>How to connect your API</button>
-        </div>
-        <form id="controller-form" class="form-grid" hidden>
-          <p id="vendor-hint" class="muted full"></p>
+          <label>
+            Provider
+            <select id="integration-provider" required></select>
+          </label>
+          <div class="discover-vendor-row full">
+            <p id="vendor-hint" class="muted"></p>
+            <button type="button" class="btn primary" id="vendor-docs-btn" hidden>How to connect your API</button>
+          </div>
           <div id="vendor-fields" class="full vendor-fields"></div>
           <p id="controller-status" class="muted full">Not connected yet.</p>
           <p id="controller-error" class="form-error full" hidden></p>
           <div class="config-actions full">
+            <button type="button" class="btn ghost" id="cancel-integration-btn">Cancel</button>
             <button type="button" class="btn ghost" id="controller-test-btn">Test connection</button>
-            <button type="submit" class="btn primary">Save vendor settings</button>
+            <button type="submit" class="btn primary">Save integration</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="config-panel-discover" class="config-card catalog-panel" hidden>
+        <div class="methods-header">
+          <h3>Discover</h3>
+        </div>
+        <p class="muted">Choose a source and the device types to import. Save API connections under Integrations first.</p>
+        <form id="discover-form" class="form-grid">
+          <label>
+            Location
+            <select id="discover-location" required></select>
+          </label>
+          <label>
+            Source
+            <select id="discover-source" required></select>
+          </label>
+          <fieldset class="discover-types full">
+            <legend>Device types to import</legend>
+            <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
+            <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
+            <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
+            <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
+            <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
+            <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
+            <label><input type="checkbox" name="device_types" value="other" /> Other</label>
+          </fieldset>
+          <p id="discover-error" class="form-error full" hidden></p>
+          <div class="config-actions full">
+            <button type="submit" class="btn primary" id="confirm-discover-btn">Fetch</button>
           </div>
         </form>
       </section>
@@ -276,42 +313,6 @@
         <footer class="dialog-footer">
           <div class="dialog-footer-right">
             <button type="button" class="btn primary" id="close-api-keys-footer-btn">Close</button>
-          </div>
-        </footer>
-      </form>
-    </dialog>
-
-    <dialog id="discover-dialog">
-      <form id="discover-form" method="dialog">
-        <header class="dialog-header">
-          <h2>Discover network devices</h2>
-          <button type="button" class="icon-btn" id="close-discover-btn" aria-label="Close">×</button>
-        </header>
-        <p class="muted">Choose the device types to import, then fetch matching devices.</p>
-        <label class="reassign-field">
-          Location
-          <select id="discover-location" required></select>
-        </label>
-        <label class="discover-controller-option">
-          <input type="checkbox" id="discover-use-controller" />
-          Use controller API for discovery
-        </label>
-        <p class="muted" id="discover-controller-hint">Reads adopted devices and clients from the saved controller instead of guessing types from a network scan.</p>
-        <fieldset class="discover-types">
-          <legend>Device types to import</legend>
-          <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
-          <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
-          <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
-          <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
-          <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
-          <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
-          <label><input type="checkbox" name="device_types" value="other" /> Other</label>
-        </fieldset>
-        <p id="discover-error" class="form-error" hidden></p>
-        <footer class="dialog-footer">
-          <div class="dialog-footer-right">
-            <button type="button" class="btn ghost" id="cancel-discover-btn">Cancel</button>
-            <button type="submit" class="btn primary" id="confirm-discover-btn">Fetch</button>
           </div>
         </footer>
       </form>

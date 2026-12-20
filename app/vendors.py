@@ -144,6 +144,72 @@ VENDORS: list[dict[str, Any]] = [
             {"key": "site", "label": "Site", "placeholder": "Leave blank for the first site", "full": True},
         ],
     },
+    {
+        "id": "proxmox",
+        "name": "Proxmox VE",
+        "category": "platform",
+        "discover": True,
+        "docs_url": "https://pve.proxmox.com/wiki/Proxmox_VE_API",
+        "hint": "Enter the Proxmox URL and either an API token or a username and password. Discovery imports nodes and guests that have an address.",
+        "fields": [
+            {"key": "url", "label": "API URL", "placeholder": "https://192.168.1.250:8006", "full": True, "required": True},
+            {"key": "token_id", "label": "API token ID", "placeholder": "root@pam!monitor", "full": True},
+            {"key": "api_key", "label": "API token secret", "type": "password", "secret": True, "full": True},
+            {"key": "username", "label": "Username", "placeholder": "root@pam"},
+            {"key": "password", "label": "Password", "type": "password", "secret": True},
+        ],
+    },
+    {
+        "id": "nutanix",
+        "name": "Nutanix",
+        "category": "platform",
+        "discover": True,
+        "docs_url": "https://www.nutanix.dev/api_references/prism-element/",
+        "hint": "Enter the Prism Element or Prism Central URL and a REST API username and password.",
+        "fields": [
+            {"key": "url", "label": "Prism URL", "placeholder": "https://192.168.1.40:9440", "full": True, "required": True},
+            {"key": "username", "label": "Username", "required": True},
+            {"key": "password", "label": "Password", "type": "password", "secret": True, "required": True},
+        ],
+    },
+    {
+        "id": "vsphere",
+        "name": "VMware vSphere",
+        "category": "platform",
+        "discover": True,
+        "docs_url": "https://developer.broadcom.com/xapis/vsphere-automation-api/latest/",
+        "hint": "Enter the vCenter URL and a vSphere username and password.",
+        "fields": [
+            {"key": "url", "label": "vCenter URL", "placeholder": "https://vcenter.example.local", "full": True, "required": True},
+            {"key": "username", "label": "Username", "required": True},
+            {"key": "password", "label": "Password", "type": "password", "secret": True, "required": True},
+        ],
+    },
+    {
+        "id": "datadog",
+        "name": "Datadog",
+        "category": "monitoring",
+        "discover": False,
+        "docs_url": "https://docs.datadoghq.com/api/latest/",
+        "hint": "Create a Datadog API key and application key, then choose the Datadog site for your account.",
+        "fields": [
+            {"key": "site", "label": "Datadog site", "placeholder": "datadoghq.com", "full": True, "required": True},
+            {"key": "api_key", "label": "API key", "type": "password", "secret": True, "full": True, "required": True},
+            {"key": "app_key", "label": "Application key", "type": "password", "secret": True, "full": True, "required": True},
+        ],
+    },
+    {
+        "id": "grafana",
+        "name": "Grafana Cloud",
+        "category": "monitoring",
+        "discover": False,
+        "docs_url": "https://grafana.com/docs/grafana/latest/developers/http_api/",
+        "hint": "Enter the Grafana Cloud stack URL and a service account token.",
+        "fields": [
+            {"key": "url", "label": "Grafana URL", "placeholder": "https://example.grafana.net", "full": True, "required": True},
+            {"key": "api_key", "label": "Service account token", "type": "password", "secret": True, "full": True, "required": True},
+        ],
+    },
 ]
 
 
@@ -155,6 +221,13 @@ def vendor_by_id(vendor_id: str) -> dict[str, Any] | None:
     return next((item for item in VENDORS if item["id"] == vendor_id), None)
 
 
+INTEGRATION_CATEGORIES = (
+    ("network", "Network controllers"),
+    ("platform", "Platforms"),
+    ("monitoring", "Cloud monitoring"),
+)
+
+
 def vendor_catalog() -> list[dict[str, Any]]:
     return [
         {
@@ -163,9 +236,15 @@ def vendor_catalog() -> list[dict[str, Any]]:
             "hint": item["hint"],
             "docs_url": item["docs_url"],
             "fields": item["fields"],
+            "category": item.get("category") or "network",
+            "discover": bool(item.get("discover", True)),
         }
         for item in sorted(VENDORS, key=lambda entry: entry["name"].lower())
     ]
+
+
+def integration_categories() -> list[dict[str, str]]:
+    return [{"id": key, "name": name} for key, name in INTEGRATION_CATEGORIES]
 
 
 def secret_keys(vendor_id: str) -> set[str]:
@@ -182,6 +261,9 @@ def default_fields(vendor_id: str) -> dict[str, str]:
         "mist": {"url": "https://api.mist.com"},
         "ubiquiti": {"url": "https://192.168.1.1"},
         "fortinet": {"vdom": "root"},
+        "proxmox": {"url": "https://192.168.1.250:8006"},
+        "nutanix": {"url": "https://192.168.1.40:9440"},
+        "datadog": {"site": "datadoghq.com"},
     }
     return dict(defaults.get(vendor_id, {}))
 
@@ -293,6 +375,9 @@ def list_inventory(vendor_id: str, settings: dict[str, str]) -> list[dict[str, A
             return client.list_inventory()
         except UnifiError as exc:
             raise VendorError(str(exc)) from exc
+    vendor = vendor_by_id(vendor_id) or {}
+    if vendor.get("category") == "monitoring" or vendor.get("discover") is False:
+        raise VendorError("This integration is used for monitoring. Test the connection from Integrations.")
     handlers = {
         "aruba": _aruba_inventory,
         "cambium": _cambium_inventory,
@@ -304,14 +389,20 @@ def list_inventory(vendor_id: str, settings: dict[str, str]) -> list[dict[str, A
         "mikrotik": _mikrotik_inventory,
         "ruckus": _ruckus_inventory,
         "omada": _omada_inventory,
+        "proxmox": _proxmox_inventory,
+        "nutanix": _nutanix_inventory,
+        "vsphere": _vsphere_inventory,
     }
     handler = handlers.get(vendor_id)
     if handler is None:
-        raise VendorError("Select a hardware vendor first")
+        raise VendorError("Select a supported integration first")
     return [item for item in handler(settings) if item]
 
 
 def test_connection(vendor_id: str, settings: dict[str, str]) -> dict[str, Any]:
+    vendor = vendor_by_id(vendor_id) or {}
+    if vendor.get("category") == "monitoring":
+        return _test_monitoring(vendor_id, settings)
     inventory = list_inventory(vendor_id, settings)
     devices = [item for item in inventory if item.get("source") != "controller-client"]
     clients = [item for item in inventory if item.get("source") == "controller-client"]
@@ -671,3 +762,206 @@ def _omada_inventory(settings: dict[str, str]) -> list[dict[str, Any]]:
             )
         )
     return devices
+
+
+def _basic_headers(settings: dict[str, str]) -> dict[str, str]:
+    token = base64.b64encode(f"{settings['username']}:{settings['password']}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def _first_address(*values: Any) -> str:
+    for value in values:
+        if isinstance(value, list):
+            found = _first_address(*value)
+            if found:
+                return found
+            continue
+        if isinstance(value, dict):
+            found = _first_address(
+                value.get("ip"),
+                value.get("ip_address"),
+                value.get("ipAddress"),
+                value.get("address"),
+                value.get("ipv4"),
+            )
+            if found:
+                return found
+            continue
+        text = str(value or "").strip()
+        if text and text not in {"127.0.0.1", "::1"}:
+            return text.split("/")[0]
+    return ""
+
+
+def _proxmox_headers(settings: dict[str, str]) -> tuple[str, dict[str, str]]:
+    base = _normalize_url(settings.get("url") or "", "https://192.168.1.250:8006")
+    token_id = (settings.get("token_id") or "").strip()
+    api_key = (settings.get("api_key") or "").strip()
+    if token_id and api_key:
+        return base, {"Authorization": f"PVEAPIToken={token_id}={api_key}"}
+    _require(settings, "username", "password")
+    payload = _request(
+        "POST",
+        f"{base}/api2/json/access/ticket",
+        form={"username": settings["username"], "password": settings["password"]},
+    )
+    data = payload.get("data") or {}
+    ticket = data.get("ticket")
+    if not ticket:
+        raise VendorError("Proxmox login failed")
+    headers = {"Cookie": f"PVEAuthCookie={ticket}"}
+    if data.get("CSRFPreventionToken"):
+        headers["CSRFPreventionToken"] = str(data["CSRFPreventionToken"])
+    return base, headers
+
+
+def _proxmox_node_address(base: str, headers: dict[str, str], node: str) -> str:
+    try:
+        payload = _request("GET", f"{base}/api2/json/nodes/{urllib.parse.quote(node)}/network", headers=headers)
+    except VendorError:
+        return node
+    for item in payload.get("data") or []:
+        address = _first_address(item.get("address"), item.get("cidr"))
+        if address:
+            return address
+    return node
+
+
+def _proxmox_guest_address(base: str, headers: dict[str, str], node: str, kind: str, vmid: Any) -> str:
+    quoted_node = urllib.parse.quote(str(node))
+    if kind == "lxc":
+        try:
+            payload = _request(
+                "GET",
+                f"{base}/api2/json/nodes/{quoted_node}/lxc/{vmid}/interfaces",
+                headers=headers,
+            )
+        except VendorError:
+            return ""
+        for item in payload.get("data") or []:
+            address = _first_address(item.get("inet"), item.get("inet6"))
+            if address:
+                return address
+        return ""
+    try:
+        payload = _request(
+            "GET",
+            f"{base}/api2/json/nodes/{quoted_node}/qemu/{vmid}/agent/network-get-interfaces",
+            headers=headers,
+        )
+    except VendorError:
+        return ""
+    result = (payload.get("data") or {}).get("result") or payload.get("data") or []
+    for iface in result:
+        for addr in iface.get("ip-addresses") or []:
+            if addr.get("ip-address-type") == "ipv4":
+                address = _first_address(addr.get("ip-address"))
+                if address:
+                    return address
+    return ""
+
+
+def _proxmox_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
+    _require(settings, "url")
+    base, headers = _proxmox_headers(settings)
+    payload = _request("GET", f"{base}/api2/json/cluster/resources", headers=headers)
+    devices = []
+    for item in payload.get("data") or []:
+        kind = item.get("type")
+        name = item.get("name") or item.get("node") or str(item.get("vmid") or "")
+        if kind == "node":
+            address = _proxmox_node_address(base, headers, str(item.get("node") or name))
+            devices.append(_device(name, address, "computer", "Proxmox node"))
+            continue
+        if kind not in {"qemu", "lxc"}:
+            continue
+        address = _proxmox_guest_address(base, headers, str(item.get("node") or ""), kind, item.get("vmid"))
+        devices.append(_device(name, address or name, "computer", "Proxmox VM" if kind == "qemu" else "Proxmox container"))
+    return devices
+
+
+def _nutanix_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
+    _require(settings, "url", "username", "password")
+    base = _normalize_url(settings["url"], "https://192.168.1.40:9440")
+    headers = _basic_headers(settings)
+    devices = []
+    try:
+        hosts = _request("GET", f"{base}/PrismGateway/services/rest/v2.0/hosts", headers=headers)
+        for item in hosts.get("entities") or []:
+            devices.append(
+                _device(
+                    item.get("name") or item.get("uuid") or "",
+                    _first_address(item.get("hypervisor_address"), item.get("service_vmexternal_ip"), item.get("controller_vm_backplane_ip")),
+                    "computer",
+                    "Nutanix host",
+                )
+            )
+    except VendorError:
+        hosts = {}
+    vms = _request(
+        "POST",
+        f"{base}/api/nutanix/v3/vms/list",
+        {"kind": "vm", "length": 250},
+        headers=headers,
+    )
+    for item in vms.get("entities") or []:
+        spec = item.get("status") or item.get("spec") or {}
+        resources = spec.get("resources") or {}
+        nics = resources.get("nic_list") or []
+        address = ""
+        for nic in nics:
+            address = _first_address(nic.get("ip_endpoint_list"), nic.get("ip_address"))
+            if address:
+                break
+        devices.append(
+            _device(
+                spec.get("name") or item.get("metadata", {}).get("uuid") or "",
+                address or spec.get("name") or "",
+                "computer",
+                "Nutanix VM",
+            )
+        )
+    if not devices and not hosts:
+        raise VendorError("Nutanix did not return hosts or VMs")
+    return devices
+
+
+def _vsphere_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
+    _require(settings, "url", "username", "password")
+    base = _normalize_url(settings["url"])
+    session = _request("POST", f"{base}/api/session", headers=_basic_headers(settings))
+    if not session:
+        raise VendorError("vSphere login failed")
+    headers = {"vmware-api-session-id": str(session)}
+    devices = []
+    hosts = _request("GET", f"{base}/api/vcenter/host", headers=headers)
+    for item in hosts if isinstance(hosts, list) else []:
+        name = item.get("name") or item.get("host") or ""
+        devices.append(_device(name, name, "computer", "vSphere host"))
+    vms = _request("GET", f"{base}/api/vcenter/vm", headers=headers)
+    for item in vms if isinstance(vms, list) else []:
+        name = item.get("name") or item.get("vm") or ""
+        devices.append(_device(name, name, "computer", "vSphere VM"))
+    return devices
+
+
+def _test_monitoring(vendor_id: str, settings: dict[str, str]) -> dict[str, Any]:
+    vendor = vendor_by_id(vendor_id) or {}
+    if vendor_id == "datadog":
+        _require(settings, "api_key", "app_key")
+        site = (settings.get("site") or "datadoghq.com").strip().removeprefix("https://").removeprefix("api.")
+        url = f"https://api.{site}/api/v1/validate"
+        payload = _request(
+            "GET",
+            url,
+            headers={"DD-API-KEY": settings["api_key"], "DD-APPLICATION-KEY": settings["app_key"]},
+        )
+        if payload.get("valid") is False:
+            raise VendorError("Datadog rejected the API key")
+        return {"ok": True, "url": url, "devices": 0, "clients": 0, "sample": []}
+    if vendor_id == "grafana":
+        _require(settings, "url", "api_key")
+        base = _normalize_url(settings["url"])
+        _request("GET", f"{base}/api/org", headers={"Authorization": f"Bearer {settings['api_key']}"})
+        return {"ok": True, "url": base, "devices": 0, "clients": 0, "sample": []}
+    raise VendorError(f"Select a supported {vendor.get('name') or 'monitoring'} integration first")

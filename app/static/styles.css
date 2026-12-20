@@ -412,6 +412,43 @@ select {
   margin-left: auto;
 }
 
+.integration-list {
+  display: grid;
+  gap: 16px;
+}
+
+.integration-group {
+  display: grid;
+  gap: 8px;
+}
+
+.integration-group h4 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.integration-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+}
+
+.integration-card strong {
+  font-weight: 700;
+}
+
+.integration-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .catalog-form {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -806,7 +843,6 @@ dialog::backdrop {
 
 #host-form,
 #reassign-form,
-#discover-form,
 #api-keys-form {
   padding: 18px;
   display: grid;

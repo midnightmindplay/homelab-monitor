@@ -36,7 +36,7 @@ from app.schemas import (
     host_to_write_dict,
 )
 from app.unifi import UnifiError, client_from_settings
-from app.vendors import VendorError, list_inventory, test_connection, vendor_catalog
+from app.vendors import VendorError, integration_categories, list_inventory, test_connection, vendor_by_id, vendor_catalog
 
 CATALOG_KIND_MAP = {
     "locations": "location",
@@ -305,6 +305,44 @@ def get_discovery_vendors() -> list[dict]:
     return vendor_catalog()
 
 
+@app.get("/api/integrations")
+def get_integrations() -> dict:
+    return db.list_integrations()
+
+
+@app.get("/api/integrations/categories")
+def get_integration_categories() -> list[dict]:
+    return integration_categories()
+
+
+@app.get("/api/integrations/{vendor_id}")
+def get_integration(vendor_id: str) -> dict:
+    try:
+        return db.public_vendor_settings(vendor_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/integrations/{vendor_id}")
+def save_integration(vendor_id: str, payload: DiscoverySettingsWrite) -> dict:
+    try:
+        db.save_discovery_settings(vendor_id, payload.fields)
+        return db.list_integrations()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/integrations/{vendor_id}/test", response_model=ControllerTestResult)
+def test_integration(vendor_id: str) -> dict:
+    if vendor_by_id(vendor_id) is None:
+        raise HTTPException(status_code=400, detail="Select a supported integration first")
+    settings = db.get_vendor_settings(vendor_id)
+    try:
+        return test_connection(vendor_id, settings)
+    except VendorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/discovery/settings")
 def get_discovery_settings() -> dict:
     return db.public_discovery_settings()
@@ -379,19 +417,22 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         for host in db.list_hosts()
     }
     existing = set(hosts_by_address)
-    if payload.use_controller:
-        vendor = db.get_discovery_vendor()
-        if not vendor:
-            raise HTTPException(
-                status_code=400,
-                detail="Select a hardware vendor and save its API settings in Config → Discover first",
-            )
+    vendor = payload.integration or (db.get_discovery_vendor() if payload.use_controller else "")
+    if vendor:
         settings = db.get_vendor_settings(vendor)
-        public = db.public_vendor_settings(vendor)
+        try:
+            public = db.public_vendor_settings(vendor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not public.get("configured"):
             raise HTTPException(
                 status_code=400,
-                detail=f"Save the {public.get('name') or vendor} API settings in Config → Discover first",
+                detail=f"Save the {public.get('name') or vendor} API settings in Config → Integrations first",
+            )
+        if not public.get("discover", True):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{public.get('name') or vendor} is a monitoring integration and cannot import devices",
             )
         try:
             found = list_inventory(vendor, settings)
@@ -409,7 +450,7 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         if address in existing:
             current = hosts_by_address.get(address)
             if (
-                payload.use_controller
+                vendor
                 and current is not None
                 and "discovered" in (current.get("tags") or [])
             ):

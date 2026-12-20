@@ -1016,11 +1016,63 @@ def public_vendor_settings(vendor_id: str) -> dict[str, Any]:
         configured = bool(settings.get("api_key") or (settings.get("username") and settings.get("password")))
     if vendor_id == "extreme":
         configured = bool(settings.get("api_key") or (settings.get("username") and settings.get("password")))
+    if vendor_id == "proxmox":
+        configured = bool(
+            settings.get("url")
+            and (
+                (settings.get("token_id") and settings.get("api_key"))
+                or (settings.get("username") and settings.get("password"))
+            )
+        )
+    if vendor_id in {"nutanix", "vsphere"}:
+        configured = bool(settings.get("url") and settings.get("username") and settings.get("password"))
+    if vendor_id == "datadog":
+        configured = bool(settings.get("api_key") and settings.get("app_key"))
+    if vendor_id == "grafana":
+        configured = bool(settings.get("url") and settings.get("api_key"))
     return {
         "vendor": vendor_id,
         "name": vendor["name"],
+        "category": vendor.get("category") or "network",
+        "discover": bool(vendor.get("discover", True)),
         "fields": public,
         "configured": configured,
+    }
+
+
+def integration_is_saved(vendor_id: str) -> bool:
+    from app.vendors import secret_keys
+
+    public = public_vendor_settings(vendor_id)
+    if public.get("configured"):
+        return True
+    settings = get_vendor_settings(vendor_id)
+    return any(settings.get(key) for key in secret_keys(vendor_id))
+
+
+def list_integrations() -> dict[str, Any]:
+    from app.vendors import integration_categories, vendor_catalog
+
+    saved = []
+    for item in vendor_catalog():
+        if not integration_is_saved(item["id"]):
+            continue
+        public = public_vendor_settings(item["id"])
+        saved.append(
+            {
+                "vendor": item["id"],
+                "name": item["name"],
+                "category": item["category"],
+                "discover": item["discover"],
+                "configured": public["configured"],
+                "url": (public.get("fields") or {}).get("url") or (public.get("fields") or {}).get("site") or "",
+                "fields": public["fields"],
+            }
+        )
+    return {
+        "categories": integration_categories(),
+        "catalog": vendor_catalog(),
+        "saved": saved,
     }
 
 
