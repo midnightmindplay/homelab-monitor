@@ -893,6 +893,28 @@ def _proxmox_guest_device(
     )
 
 
+def proxmox_discovery_warning(settings: dict[str, str], devices: list[dict[str, Any]]) -> str:
+    guests = [item for item in devices if (item.get("model") or "").startswith("Proxmox ") and item.get("model") != "Proxmox node"]
+    if guests:
+        return ""
+    nodes = [item for item in devices if item.get("model") == "Proxmox node"]
+    if not nodes:
+        return ""
+    try:
+        base, headers = _proxmox_headers(settings)
+        permissions = _request("GET", f"{base}/api2/json/access/permissions?path=/vms", headers=headers)
+        vm_perms = permissions.get("data") or {}
+    except VendorError:
+        vm_perms = {}
+    token = (settings.get("token_id") or "this API token").strip()
+    if not vm_perms or vm_perms == {"/vms": {}}:
+        return (
+            f"Proxmox returned the node, but {token} cannot list containers. "
+            "Add VM.Audit on /vms to that token, then fetch again to pull container ID and name."
+        )
+    return "Proxmox returned the node, but no containers or VMs were listed."
+
+
 def _proxmox_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
     _require(settings, "url")
     base, headers = _proxmox_headers(settings)

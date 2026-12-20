@@ -161,11 +161,24 @@ class DiscoverRequest(BaseModel):
         return unique
 
 
+class DiscoverListedDevice(BaseModel):
+    name: str
+    ip_or_hostname: str
+    location: str = ""
+    device_type: str = ""
+    model: str = ""
+    source_node: str = ""
+    source_id: str = ""
+    added: bool = False
+
+
 class DiscoverResult(BaseModel):
     scanned: int
     found: int
     added: list[HostRead]
     skipped: list[str]
+    listed: list[DiscoverListedDevice] = Field(default_factory=list)
+    warning: str = ""
 
 
 class ControllerSettingsWrite(BaseModel):

@@ -879,44 +879,56 @@ function renderConfig() {
     .join("");
 }
 
+function discoverIdentityLine(host) {
+  const model = host.model || "";
+  if (model === "Proxmox container") {
+    return `Container ID ${host.source_id || "—"} · Name ${host.name || "—"} · Node ${host.source_node || "—"}`;
+  }
+  if (model === "Proxmox VM") {
+    return `VM ID ${host.source_id || "—"} · Name ${host.name || "—"} · Node ${host.source_node || "—"}`;
+  }
+  if (host.source_node || host.source_id) {
+    return `Node ${host.source_node || "—"} · ID ${host.source_id || "—"} · Name ${host.name || "—"}`;
+  }
+  return `${host.ip_or_hostname} · ${host.location || "No location"} · ${host.device_type || "No device type"}`;
+}
+
 function renderDiscoverDevice(host) {
   return `
     <article class="discover-result-row">
       <div>
         <strong>${escapeHtml(host.name)}</strong>
-        <div class="muted">${
-          host.source_node || host.source_id
-            ? `Node ${escapeHtml(host.source_node || "—")} · ID ${escapeHtml(host.source_id || "—")} · ${escapeHtml(host.name)}`
-            : `${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}`
-        }</div>
+        <div class="muted">${escapeHtml(discoverIdentityLine(host))}</div>
       </div>
-      <span class="muted">Added</span>
+      <span class="muted">${host.added ? "Added" : "Already in inventory"}</span>
     </article>
   `;
 }
 
 function renderDiscoverResults() {
   const summary = document.getElementById("discover-results-summary");
+  const warning = document.getElementById("discover-results-warning");
   const list = document.getElementById("discover-results-list");
-  if (!summary || !list) {
+  if (!summary || !list || !warning) {
     return;
   }
   const last = state.lastDiscover;
   if (!last) {
     summary.textContent = "Fetch devices to list them here.";
+    warning.hidden = true;
+    warning.textContent = "";
     list.innerHTML = "";
     return;
   }
-  const hostsById = new Map(state.hosts.map((host) => [host.id, host]));
-  const added = (last.added || [])
-    .map((host) => hostsById.get(host.id) || host)
-    .filter((host) => hostsById.has(host.id));
-  summary.textContent = added.length
-    ? `Added ${added.length} device${added.length === 1 ? "" : "s"} from the last fetch.`
-    : "The last fetch did not add any new devices.";
-  list.innerHTML = added.length
-    ? added.map((host) => renderDiscoverDevice(host)).join("")
-    : `<p class="muted">No new devices to list.</p>`;
+  const listed = last.listed || [];
+  summary.textContent = listed.length
+    ? `Last fetch found ${listed.length} device${listed.length === 1 ? "" : "s"}.`
+    : "The last fetch did not find any matching devices.";
+  warning.hidden = !last.warning;
+  warning.textContent = last.warning || "";
+  list.innerHTML = listed.length
+    ? listed.map((host) => renderDiscoverDevice(host)).join("")
+    : `<p class="muted">No devices to list from the last fetch.</p>`;
 }
 
 function render() {

@@ -36,7 +36,15 @@ from app.schemas import (
     host_to_write_dict,
 )
 from app.unifi import UnifiError, client_from_settings
-from app.vendors import VendorError, integration_categories, list_inventory, test_connection, vendor_by_id, vendor_catalog
+from app.vendors import (
+    VendorError,
+    integration_categories,
+    list_inventory,
+    proxmox_discovery_warning,
+    test_connection,
+    vendor_by_id,
+    vendor_catalog,
+)
 
 CATALOG_KIND_MAP = {
     "locations": "location",
@@ -444,6 +452,8 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
     matched = [device for device in found if device["category"] in selected]
     added = []
     skipped = []
+    listed = []
+    warning = proxmox_discovery_warning(settings, found) if vendor == "proxmox" else ""
     for device in matched:
         address = device["ip_or_hostname"]
         type_name, _group_name = CATEGORY_CATALOG[device["category"]]
@@ -469,6 +479,18 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                     },
                 )
             skipped.append(address)
+            listed.append(
+                {
+                    "name": (current or device)["name"] if current else device["name"],
+                    "ip_or_hostname": address,
+                    "location": (current or {}).get("location") or payload.location,
+                    "device_type": (current or {}).get("device_type") or type_name,
+                    "model": device.get("model") or (current or {}).get("model") or "",
+                    "source_node": device.get("node") or (current or {}).get("source_node") or "",
+                    "source_id": device.get("source_id") or (current or {}).get("source_id") or "",
+                    "added": False,
+                }
+            )
             continue
         created = db.create_host(
             {
@@ -491,12 +513,26 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
             }
         )
         added.append(created)
+        listed.append(
+            {
+                "name": created["name"],
+                "ip_or_hostname": created["ip_or_hostname"],
+                "location": created.get("location") or payload.location,
+                "device_type": created.get("device_type") or type_name,
+                "model": created.get("model") or device.get("model") or "",
+                "source_node": created.get("source_node") or device.get("node") or "",
+                "source_id": created.get("source_id") or device.get("source_id") or "",
+                "added": True,
+            }
+        )
         existing.add(address)
     return {
         "scanned": len(found),
         "found": len(matched),
         "added": added,
         "skipped": skipped,
+        "listed": listed,
+        "warning": warning,
     }
 
 
