@@ -53,7 +53,7 @@ The SQLite file is created automatically on first start.
 
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
 - **Dashboard** shows a compact summary uptime bar for each device, with the device name, percent uptime, and last checked time. If any connection method is down while another is up, the summary turns yellow. Expand a device to hide the summary and see each connection method; a down method is shown in red.
-- **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
+- **Devices** groups inventory under large location headers, nests devices by device type, and has **Summary** and **Detail** views for those types. Summary shows each type with a device count and status. Detail, or clicking a type, shows the nested devices with connection actions and per-host checks.
 - **Config** has a submenu for **Locations**, **Device types**, **Controller**, and **Devices**. Only the form for the selected submenu button is shown.
 - Use **Controller** to save the local UniFi OS URL and either an API key or a local admin login. **Test connection** reads adopted devices and clients from the controller.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.

@@ -8,7 +8,9 @@ const state = {
   query: "",
   view: "dashboard",
   configView: "locations",
+  devicesView: "summary",
   expandedHosts: new Set(),
+  expandedDeviceTypes: new Set(),
 };
 
 const board = document.getElementById("host-board");
@@ -275,8 +277,78 @@ function renderDashboard() {
   syncDashboardExpandButton();
 }
 
+function deviceTypeKey(group, deviceType) {
+  return `${group}::${deviceType}`;
+}
+
+function groupedDeviceTypes(hosts) {
+  const groups = new Map();
+  for (const host of hosts) {
+    const typeName = host.device_type || "Unassigned";
+    if (!groups.has(typeName)) groups.set(typeName, []);
+    groups.get(typeName).push(host);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function typeStatusSummary(hosts) {
+  const counts = { up: 0, degraded: 0, down: 0, unknown: 0 };
+  for (const host of hosts) {
+    const status = host.last_status || "unknown";
+    counts[status] = (counts[status] || 0) + 1;
+  }
+  const parts = [];
+  if (counts.up) parts.push(`${counts.up} up`);
+  if (counts.degraded) parts.push(`${counts.degraded} warning`);
+  if (counts.down) parts.push(`${counts.down} down`);
+  if (counts.unknown) parts.push(`${counts.unknown} unknown`);
+  return parts.join(" · ") || "No status";
+}
+
+function renderDeviceCard(host) {
+  const tags = (host.tags || [])
+    .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+    .join("");
+  const methods = (host.connection_methods || [])
+    .map((method, index) => {
+      const label = method.label || method.type || "connect";
+      return `<span class="method-chip">
+        <button type="button" class="method-btn" data-action="connect" data-id="${host.id}" data-index="${index}">${escapeHtml(label)}</button>
+        <button type="button" class="method-copy" data-action="copy-method" data-id="${host.id}" data-index="${index}" aria-label="Copy ${escapeHtml(label)}">Copy</button>
+      </span>`;
+    })
+    .join("");
+  return `
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h3>${escapeHtml(host.name)}</h3>
+          <p class="meta">${escapeHtml(host.ip_or_hostname)}</p>
+        </div>
+        <span class="status ${escapeHtml(host.last_status)}">${escapeHtml(formatChecked(host))}</span>
+      </div>
+      <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.model || "No model")}</p>
+      <div class="tags">${tags}</div>
+      <div class="methods">${methods || '<span class="muted">No connection methods</span>'}</div>
+      <p class="muted">${escapeHtml(host.last_check_detail || "")}</p>
+      <div class="card-actions">
+        <button type="button" class="btn ghost" data-action="check" data-id="${host.id}">Check</button>
+        <button type="button" class="btn ghost" data-action="copy-ip" data-id="${host.id}">Copy address</button>
+        <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
+        <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
+      </div>
+    </article>
+  `;
+}
+
 function renderDevices() {
   const hosts = filteredHosts();
+  const summaryBtn = document.getElementById("devices-summary-btn");
+  const detailBtn = document.getElementById("devices-detail-btn");
+  if (summaryBtn && detailBtn) {
+    summaryBtn.classList.toggle("active", state.devicesView === "summary");
+    detailBtn.classList.toggle("active", state.devicesView === "detail");
+  }
   if (!state.hosts.length) {
     board.innerHTML = `<div class="empty">No hosts yet. Add devices from Config.</div>`;
     return;
@@ -288,44 +360,26 @@ function renderDevices() {
 
   board.innerHTML = groupedHosts(hosts)
     .map(([group, items]) => {
-      const cards = items
-        .map((host) => {
-          const tags = (host.tags || [])
-            .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
-            .join("");
-          const methods = (host.connection_methods || [])
-            .map((method, index) => {
-              const label = method.label || method.type || "connect";
-              return `<span class="method-chip">
-                <button type="button" class="method-btn" data-action="connect" data-id="${host.id}" data-index="${index}">${escapeHtml(label)}</button>
-                <button type="button" class="method-copy" data-action="copy-method" data-id="${host.id}" data-index="${index}" aria-label="Copy ${escapeHtml(label)}">Copy</button>
-              </span>`;
-            })
-            .join("");
-          return `
-            <article class="card">
-              <div class="card-head">
-                <div>
-                  <h3>${escapeHtml(host.name)}</h3>
-                  <p class="meta">${escapeHtml(host.ip_or_hostname)}</p>
-                </div>
-                <span class="status ${escapeHtml(host.last_status)}">${escapeHtml(formatChecked(host))}</span>
-              </div>
-              <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.model || "No model")}</p>
-              <div class="tags">${tags}</div>
-              <div class="methods">${methods || '<span class="muted">No connection methods</span>'}</div>
-              <p class="muted">${escapeHtml(host.last_check_detail || "")}</p>
-              <div class="card-actions">
-                <button type="button" class="btn ghost" data-action="check" data-id="${host.id}">Check</button>
-                <button type="button" class="btn ghost" data-action="copy-ip" data-id="${host.id}">Copy address</button>
-                <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
-                <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
-              </div>
-            </article>
+      const typeBlocks = groupedDeviceTypes(items)
+        .map(([deviceType, typeHosts]) => {
+          const key = deviceTypeKey(group, deviceType);
+          const expanded =
+            state.devicesView === "detail" || state.expandedDeviceTypes.has(key);
+          const countLabel = `${typeHosts.length} device${typeHosts.length === 1 ? "" : "s"}`;
+          const summary = `
+            <button type="button" class="device-type-summary" data-action="toggle-device-type" data-type-key="${escapeHtml(key)}" aria-expanded="${expanded ? "true" : "false"}">
+              <strong>${escapeHtml(deviceType)}</strong>
+              <span>${escapeHtml(countLabel)}</span>
+              <span class="muted">${escapeHtml(typeStatusSummary(typeHosts))}</span>
+            </button>
           `;
+          const details = expanded
+            ? `<div class="cards nested-devices">${typeHosts.map(renderDeviceCard).join("")}</div>`
+            : "";
+          return `<section class="device-type-block">${summary}${details}</section>`;
         })
         .join("");
-      return `<section class="group"><h2>${escapeHtml(group)}</h2><div class="cards">${cards}</div></section>`;
+      return `<section class="group device-location"><h2>${escapeHtml(group)}</h2>${typeBlocks}</section>`;
     })
     .join("");
 }
@@ -702,9 +756,19 @@ async function checkHost(id) {
 async function handleHostAction(event) {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
+  const action = button.dataset.action;
+  if (action === "toggle-device-type") {
+    const key = button.dataset.typeKey;
+    if (state.devicesView === "detail") {
+      state.devicesView = "summary";
+    }
+    if (state.expandedDeviceTypes.has(key)) state.expandedDeviceTypes.delete(key);
+    else state.expandedDeviceTypes.add(key);
+    renderDevices();
+    return;
+  }
   const host = state.hosts.find((item) => String(item.id) === button.dataset.id);
   if (!host) return;
-  const action = button.dataset.action;
   try {
     if (action === "edit") {
       openDialog(host);
@@ -965,6 +1029,15 @@ document.getElementById("group-by").addEventListener("change", (event) => {
 document.getElementById("status-filter").addEventListener("change", (event) => {
   state.statusFilter = event.target.value;
   render();
+});
+document.getElementById("devices-summary-btn").addEventListener("click", () => {
+  state.devicesView = "summary";
+  state.expandedDeviceTypes.clear();
+  renderDevices();
+});
+document.getElementById("devices-detail-btn").addEventListener("click", () => {
+  state.devicesView = "detail";
+  renderDevices();
 });
 
 dashboardList.addEventListener("click", (event) => {

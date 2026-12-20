@@ -488,6 +488,49 @@ h1 {
   margin-bottom: 10px;
 }
 
+.device-location h2 {
+  font-size: 1.85rem;
+  line-height: 1.2;
+  color: var(--text);
+  font-weight: 700;
+  margin: 0 0 14px;
+}
+
+.device-type-block {
+  margin: 0 0 12px 8px;
+  padding: 0 0 0 16px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.device-type-summary {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.nested-devices {
+  margin-left: 8px;
+}
+
+#devices-summary-btn.active,
+#devices-detail-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06202c;
+  font-weight: 700;
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -770,8 +813,13 @@ dialog::backdrop {
   .topbar-actions .btn,
   .dialog-footer-right .btn,
   .toolbar-group label,
-  .toolbar-group select {
+  .toolbar-group select,
+  .toolbar-group .btn {
     width: 100%;
+  }
+
+  .device-type-summary {
+    grid-template-columns: 1fr;
   }
 
   .form-grid,
