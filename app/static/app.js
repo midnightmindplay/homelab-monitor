@@ -232,7 +232,7 @@ function renderDashboard() {
                 <div class="uptime-method-row">
                   <div class="uptime-name">
                     <strong>${escapeHtml(label)}</strong>
-                    <span class="muted">${escapeHtml(method.type || "")} · ${escapeHtml(methodPercentLabel)} recent uptime</span>
+                    <span class="muted">${escapeHtml(methodPercentLabel)} uptime</span>
                   </div>
                   <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
                   <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
@@ -241,18 +241,27 @@ function renderDashboard() {
             })
             .join("")}</div>`
         : "";
+      const summaryMeta = expanded
+        ? ""
+        : `<span class="muted">${escapeHtml(percentLabel)} recent uptime</span>`;
+      const summaryBar = expanded
+        ? ""
+        : `<div class="uptime-bar" aria-label="${escapeHtml(host.name)} summary uptime history">${uptimeBar(host.recent_checks, `${host.name} summary`)}</div>`;
+      const summaryChecked = expanded
+        ? ""
+        : `<div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>`;
       return `
-        <article class="uptime-card">
-          <div class="uptime-row">
+        <article class="uptime-card${expanded ? " expanded" : ""}">
+          <div class="uptime-row${expanded ? " expanded" : ""}">
             <div class="uptime-name">
               <div class="uptime-name-row">
                 ${toggle}
                 <strong>${escapeHtml(host.name)}</strong>
               </div>
-              <span class="muted">${escapeHtml(percentLabel)} recent uptime · summary</span>
+              ${summaryMeta}
             </div>
-            <div class="uptime-bar" aria-label="${escapeHtml(host.name)} summary uptime history">${uptimeBar(host.recent_checks, `${host.name} summary`)}</div>
-            <div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>
+            ${summaryBar}
+            ${summaryChecked}
           </div>
           ${methodRows}
         </article>

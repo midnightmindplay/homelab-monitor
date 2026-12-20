@@ -126,6 +126,10 @@ select {
   align-items: center;
 }
 
+.uptime-row.expanded {
+  grid-template-columns: 1fr;
+}
+
 .uptime-method-list {
   display: grid;
   gap: 6px;
