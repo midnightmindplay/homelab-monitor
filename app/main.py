@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -117,12 +117,27 @@ def update_device_type(option_id: int, payload: CatalogGroupUpdate) -> dict:
 
 
 @app.delete("/api/catalogs/{catalog_key}/{option_id}", status_code=204)
-def delete_catalog_option(catalog_key: str, option_id: int) -> Response:
+def delete_catalog_option(
+    catalog_key: str,
+    option_id: int,
+    reassign_to: str | None = Query(default=None, max_length=120),
+) -> Response:
     kind = CATALOG_KIND_MAP.get(catalog_key)
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
     try:
-        deleted = db.delete_catalog_option(kind, option_id)
+        deleted = db.delete_catalog_option(kind, option_id, reassign_to)
+    except db.CatalogInUseError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "in_use",
+                "message": f"{exc.name} is still assigned to {exc.assigned_to}",
+                "name": exc.name,
+                "assigned_to": exc.assigned_to,
+                "replacements": exc.replacements,
+            },
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not deleted:

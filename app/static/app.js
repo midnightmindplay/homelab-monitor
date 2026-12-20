@@ -13,6 +13,8 @@ const board = document.getElementById("host-board");
 const dashboardList = document.getElementById("dashboard-list");
 const configDeviceList = document.getElementById("config-device-list");
 const dialog = document.getElementById("host-dialog");
+const reassignDialog = document.getElementById("reassign-dialog");
+const reassignForm = document.getElementById("reassign-form");
 const form = document.getElementById("host-form");
 const methodsList = document.getElementById("methods-list");
 const configForm = document.getElementById("config-form");
@@ -50,8 +52,13 @@ async function api(path, options = {}) {
     const detail = data.detail;
     const message = Array.isArray(detail)
       ? detail.map((item) => item.msg || JSON.stringify(item)).join("; ")
-      : detail || "Request failed";
-    throw new Error(message);
+      : detail && typeof detail === "object"
+        ? detail.message || "Request failed"
+        : detail || "Request failed";
+    const error = new Error(message);
+    error.status = response.status;
+    error.detail = detail;
+    throw error;
   }
   return data;
 }
@@ -679,18 +686,146 @@ document.getElementById("view-config").addEventListener("change", async (event) 
     await refresh();
   }
 });
+function catalogItemsFor(key) {
+  return {
+    locations: state.catalogs.locations,
+    "device-types": state.catalogs.device_types,
+    "device-type-groups": state.catalogs.device_type_groups,
+  }[key] || [];
+}
+
+function catalogUsage(key, item) {
+  if (key === "locations") {
+    return state.hosts.filter((host) => host.location === item.name).length;
+  }
+  if (key === "device-types") {
+    return state.hosts.filter((host) => host.device_type === item.name).length;
+  }
+  if (key === "device-type-groups") {
+    return (state.catalogs.device_types || []).filter((entry) => entry.group_name === item.name).length;
+  }
+  return 0;
+}
+
+function fillReassignSelect(key, currentName, replacements) {
+  const select = document.getElementById("reassign-select");
+  if (key === "device-types") {
+    const groups = new Map();
+    for (const item of state.catalogs.device_types || []) {
+      if (item.name === currentName) continue;
+      const group = item.group_name || "Ungrouped";
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(item.name);
+    }
+    const parts = [`<option value="">Select a replacement…</option>`];
+    for (const [group, names] of groups.entries()) {
+      parts.push(`<optgroup label="${escapeHtml(group)}">`);
+      for (const name of names) {
+        parts.push(`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
+      }
+      parts.push("</optgroup>");
+    }
+    select.innerHTML = parts.join("");
+  } else {
+    select.innerHTML = [`<option value="">Select a replacement…</option>`]
+      .concat(
+        replacements.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+      )
+      .join("");
+  }
+  select.disabled = replacements.length === 0;
+}
+
+function openReassignDialog({ key, id, name, assignedTo, replacements, usageCount }) {
+  reassignDialog.dataset.catalog = key;
+  reassignDialog.dataset.id = String(id);
+  document.getElementById("reassign-title").textContent = `Reassign ${name}`;
+  const targetLabel = assignedTo === "device types" ? "device types" : "devices";
+  const countLabel = usageCount === 1 ? `1 ${targetLabel.slice(0, -1)}` : `${usageCount} ${targetLabel}`;
+  const message = document.getElementById("reassign-message");
+  const errorEl = document.getElementById("reassign-error");
+  const confirmBtn = document.getElementById("confirm-reassign-btn");
+  errorEl.hidden = true;
+  if (!replacements.length) {
+    message.textContent = `${name} is still assigned to ${countLabel}. Add another option first, then delete this one.`;
+    confirmBtn.disabled = true;
+  } else {
+    message.textContent = `${name} is still assigned to ${countLabel}. Choose a replacement before deleting it.`;
+    confirmBtn.disabled = false;
+  }
+  fillReassignSelect(key, name, replacements);
+  reassignDialog.showModal();
+}
+
+function closeReassignDialog() {
+  reassignDialog.close();
+  reassignForm.reset();
+  document.getElementById("reassign-error").hidden = true;
+}
+
+async function deleteCatalogOption(key, id, reassignTo = "") {
+  const query = reassignTo ? `?reassign_to=${encodeURIComponent(reassignTo)}` : "";
+  await api(`/api/catalogs/${key}/${id}${query}`, { method: "DELETE" });
+  await refresh();
+  showToast(reassignTo ? "Reassigned and deleted" : "Option deleted");
+}
+
 document.getElementById("view-config").addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-catalog-delete]");
   if (!button) return;
+  const key = button.dataset.catalogDelete;
+  const item = catalogItemsFor(key).find((entry) => String(entry.id) === button.dataset.id);
+  if (!item) return;
+  const usageCount = catalogUsage(key, item);
+  if (usageCount) {
+    const replacements = catalogItemsFor(key)
+      .map((entry) => entry.name)
+      .filter((name) => name !== item.name);
+    openReassignDialog({
+      key,
+      id: item.id,
+      name: item.name,
+      assignedTo: key === "device-type-groups" ? "device types" : "devices",
+      replacements,
+      usageCount,
+    });
+    return;
+  }
   if (!window.confirm("Delete this option?")) return;
   try {
-    await api(`/api/catalogs/${button.dataset.catalogDelete}/${button.dataset.id}`, {
-      method: "DELETE",
-    });
-    await refresh();
-    showToast("Option deleted");
+    await deleteCatalogOption(key, item.id);
   } catch (error) {
+    if (error.status === 409 && error.detail && error.detail.code === "in_use") {
+      openReassignDialog({
+        key,
+        id: item.id,
+        name: error.detail.name || item.name,
+        assignedTo: error.detail.assigned_to || "devices",
+        replacements: error.detail.replacements || [],
+        usageCount: 1,
+      });
+      return;
+    }
     showToast(error.message);
+  }
+});
+document.getElementById("close-reassign-btn").addEventListener("click", closeReassignDialog);
+document.getElementById("cancel-reassign-btn").addEventListener("click", closeReassignDialog);
+reassignForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.getElementById("reassign-error");
+  const replacement = document.getElementById("reassign-select").value.trim();
+  if (!replacement) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a replacement first";
+    return;
+  }
+  try {
+    await deleteCatalogOption(reassignDialog.dataset.catalog, reassignDialog.dataset.id, replacement);
+    closeReassignDialog();
+  } catch (error) {
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
   }
 });
 

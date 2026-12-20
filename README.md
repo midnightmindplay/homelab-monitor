@@ -56,6 +56,7 @@ The SQLite file is created automatically on first start.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
 - **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.
+- If you delete a location, device type, or group that is still in use, a popup asks you to reassign those devices or types to another saved option first.
 - Use **Devices** in Config to add more machines and edit or delete existing ones.
 - **Check all** refreshes up/down status and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
@@ -75,4 +76,4 @@ The SQLite file is created automatically on first start.
 - `GET /api/catalogs` list location, device type group, and device type options
 - `POST /api/catalogs/{locations|device-type-groups|device-types}` add a catalog option
 - `PUT /api/catalogs/device-types/{id}` move a device type to another group
-- `DELETE /api/catalogs/{kind}/{id}` delete an unused catalog option
+- `DELETE /api/catalogs/{kind}/{id}` delete a catalog option. If it is still assigned, pass `reassign_to` to move those assignments first.

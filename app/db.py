@@ -63,6 +63,14 @@ DEFAULT_DEVICE_TYPE_GROUPS = {
 HISTORY_LIMIT = 40
 
 
+class CatalogInUseError(ValueError):
+    def __init__(self, name: str, replacements: list[str], assigned_to: str) -> None:
+        self.name = name
+        self.replacements = replacements
+        self.assigned_to = assigned_to
+        super().__init__(f"{name} is still assigned")
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -489,11 +497,24 @@ def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] 
     return dict(updated)
 
 
-def delete_catalog_option(kind: str, option_id: int) -> bool:
+def _catalog_replacements(conn: sqlite3.Connection, kind: str, name: str) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT name FROM catalog_options
+        WHERE kind = ? AND name != ?
+        ORDER BY name COLLATE NOCASE
+        """,
+        (kind, name),
+    ).fetchall()
+    return [row["name"] for row in rows]
+
+
+def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = None) -> bool:
     column = {
         "location": "location",
         "device_type": "device_type",
     }.get(kind)
+    reassign_to = (reassign_to or "").strip() or None
     with connect() as conn:
         row = conn.execute(
             "SELECT id, name FROM catalog_options WHERE id = ? AND kind = ?",
@@ -501,6 +522,8 @@ def delete_catalog_option(kind: str, option_id: int) -> bool:
         ).fetchone()
         if row is None:
             return False
+        name = row["name"]
+        replacements = _catalog_replacements(conn, kind, name)
         if kind == "device_type_group":
             in_use = conn.execute(
                 """
@@ -508,16 +531,33 @@ def delete_catalog_option(kind: str, option_id: int) -> bool:
                 WHERE kind = 'device_type' AND group_name = ?
                 LIMIT 1
                 """,
-                (row["name"],),
+                (name,),
             ).fetchone()
-            if in_use:
-                raise ValueError("That group still has device types")
+            assigned_to = "device types"
         else:
             in_use = conn.execute(
                 f"SELECT 1 FROM hosts WHERE {column} = ? LIMIT 1",
-                (row["name"],),
+                (name,),
             ).fetchone()
-            if in_use:
-                raise ValueError("That option is assigned to a device")
+            assigned_to = "devices"
+        if in_use:
+            if not reassign_to:
+                raise CatalogInUseError(name, replacements, assigned_to)
+            if reassign_to == name or reassign_to not in replacements:
+                raise ValueError("Choose a different existing option to reassign to")
+            if kind == "device_type_group":
+                conn.execute(
+                    """
+                    UPDATE catalog_options
+                    SET group_name = ?
+                    WHERE kind = 'device_type' AND group_name = ?
+                    """,
+                    (reassign_to, name),
+                )
+            else:
+                conn.execute(
+                    f"UPDATE hosts SET {column} = ?, updated_at = ? WHERE {column} = ?",
+                    (reassign_to, utc_now(), name),
+                )
         conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
         return True

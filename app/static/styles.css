@@ -482,10 +482,31 @@ dialog::backdrop {
   background: rgba(4, 8, 12, 0.72);
 }
 
-#host-form {
+#host-form,
+#reassign-form {
   padding: 18px;
   display: grid;
   gap: 16px;
+}
+
+#reassign-dialog {
+  width: min(480px, calc(100vw - 24px));
+}
+
+.reassign-field {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.reassign-field select {
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
 }
 
 .form-grid {
@@ -590,6 +611,11 @@ dialog::backdrop {
   .catalog-form,
   .catalog-form-grouped {
     grid-template-columns: 1fr;
+  }
+
+  #reassign-form .dialog-footer,
+  #reassign-form .dialog-footer-right {
+    width: 100%;
   }
 
   .submenu,
