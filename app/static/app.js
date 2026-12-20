@@ -1,7 +1,7 @@
 const state = {
   hosts: [],
   meta: { locations: [], device_types: [], tags: [], connection_types: [] },
-  catalogs: { locations: [], device_types: [] },
+  catalogs: { locations: [], device_type_groups: [], device_types: [] },
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -104,13 +104,21 @@ function filteredHosts() {
   });
 }
 
+function deviceGroupFor(host) {
+  const match = (state.catalogs.device_types || []).find((item) => item.name === host.device_type);
+  return match?.group_name || "Ungrouped";
+}
+
 function groupedHosts(hosts) {
   if (state.groupBy === "none") {
     return [["All hosts", hosts]];
   }
   const groups = new Map();
   for (const host of hosts) {
-    const key = host[state.groupBy] || "Unassigned";
+    const key =
+      state.groupBy === "device_group"
+        ? deviceGroupFor(host)
+        : host[state.groupBy] || "Unassigned";
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(host);
   }
@@ -271,15 +279,50 @@ function fillSelect(id, values, selected = "") {
   select.disabled = values.length === 0;
 }
 
+function fillDeviceTypeSelect(id, selected = "") {
+  const select = document.getElementById(id);
+  const types = state.catalogs.device_types || [];
+  const groups = new Map();
+  for (const item of types) {
+    const group = item.group_name || "Ungrouped";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(item.name);
+  }
+  const parts = [`<option value="">Select…</option>`];
+  for (const [group, names] of groups.entries()) {
+    parts.push(`<optgroup label="${escapeHtml(group)}">`);
+    for (const name of names) {
+      parts.push(
+        `<option value="${escapeHtml(name)}" ${name === selected ? "selected" : ""}>${escapeHtml(name)}</option>`
+      );
+    }
+    parts.push("</optgroup>");
+  }
+  select.innerHTML = parts.join("");
+  select.disabled = types.length === 0;
+}
+
+function fillGroupSelect(select, selected = "") {
+  const groups = (state.catalogs.device_type_groups || []).map((item) => item.name);
+  select.innerHTML = [`<option value="">Select group…</option>`]
+    .concat(
+      groups.map(
+        (name) =>
+          `<option value="${escapeHtml(name)}" ${name === selected ? "selected" : ""}>${escapeHtml(name)}</option>`
+      )
+    )
+    .join("");
+  select.disabled = groups.length === 0;
+}
+
 function fillCatalogDropdowns(selected = {}) {
   fillSelect(
     "config-location",
     state.meta.locations,
     selected.location ?? document.getElementById("config-location").value
   );
-  fillSelect(
+  fillDeviceTypeSelect(
     "config-device-type",
-    state.meta.device_types,
     selected.device_type ?? document.getElementById("config-device-type").value
   );
   fillSelect(
@@ -287,11 +330,14 @@ function fillCatalogDropdowns(selected = {}) {
     state.meta.locations,
     selected.location ?? document.getElementById("field-location").value
   );
-  fillSelect(
+  fillDeviceTypeSelect(
     "field-device-type",
-    state.meta.device_types,
     selected.device_type ?? document.getElementById("field-device-type").value
   );
+  const groupSelect = document.querySelector('.catalog-form[data-catalog="device-types"] select[name="group"]');
+  if (groupSelect) {
+    fillGroupSelect(groupSelect, groupSelect.value);
+  }
 }
 
 function setConfigView(view) {
@@ -307,7 +353,7 @@ function setConfigView(view) {
 function renderCatalogs() {
   const mapping = {
     locations: state.catalogs.locations,
-    "device-types": state.catalogs.device_types,
+    "device-type-groups": state.catalogs.device_type_groups,
   };
   Object.entries(mapping).forEach(([key, items]) => {
     const list = document.querySelector(`[data-catalog-list="${key}"]`);
@@ -326,6 +372,45 @@ function renderCatalogs() {
       )
       .join("");
   });
+
+  const typeList = document.querySelector('[data-catalog-list="device-types"]');
+  const types = state.catalogs.device_types || [];
+  if (!types.length) {
+    typeList.innerHTML = `<p class="muted">No device types yet. Add a group, then add types under it.</p>`;
+    return;
+  }
+  const grouped = new Map();
+  for (const item of types) {
+    const group = item.group_name || "Ungrouped";
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group).push(item);
+  }
+  typeList.innerHTML = [...grouped.entries()]
+    .map(([group, items]) => {
+      const rows = items
+        .map(
+          (item) => `
+            <div class="catalog-item">
+              <span>${escapeHtml(item.name)}</span>
+              <div class="config-device-actions">
+                <select data-device-type-group="${item.id}">
+                  ${item.group_name ? "" : `<option value="" selected>Ungrouped</option>`}
+                  ${(state.catalogs.device_type_groups || [])
+                    .map(
+                      (entry) =>
+                        `<option value="${escapeHtml(entry.name)}" ${entry.name === item.group_name ? "selected" : ""}>${escapeHtml(entry.name)}</option>`
+                    )
+                    .join("")}
+                </select>
+                <button type="button" class="btn danger ghost" data-catalog-delete="device-types" data-id="${item.id}">Delete</button>
+              </div>
+            </div>
+          `
+        )
+        .join("");
+      return `<section class="catalog-group"><h4>${escapeHtml(group)}</h4>${rows}</section>`;
+    })
+    .join("");
 }
 
 function renderConfig() {
@@ -561,10 +646,14 @@ document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
     event.preventDefault();
     const key = catalogForm.dataset.catalog;
     const input = catalogForm.querySelector("input[name='name']");
+    const group = catalogForm.querySelector("select[name='group']");
     try {
       await api(`/api/catalogs/${key}`, {
         method: "POST",
-        body: JSON.stringify({ name: input.value.trim() }),
+        body: JSON.stringify({
+          name: input.value.trim(),
+          group: group ? group.value.trim() : "",
+        }),
       });
       catalogForm.reset();
       await refresh();
@@ -573,6 +662,22 @@ document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
       showToast(error.message);
     }
   });
+});
+document.getElementById("view-config").addEventListener("change", async (event) => {
+  const select = event.target.closest("select[data-device-type-group]");
+  if (!select) return;
+  if (!select.value) return;
+  try {
+    await api(`/api/catalogs/device-types/${select.dataset.deviceTypeGroup}`, {
+      method: "PUT",
+      body: JSON.stringify({ group: select.value }),
+    });
+    await refresh();
+    showToast("Device type group updated");
+  } catch (error) {
+    showToast(error.message);
+    await refresh();
+  }
 });
 document.getElementById("view-config").addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-catalog-delete]");

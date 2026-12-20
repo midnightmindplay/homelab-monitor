@@ -217,6 +217,33 @@ select {
   gap: 8px;
 }
 
+.catalog-form-grouped {
+  grid-template-columns: 1fr 1fr auto;
+}
+
+.catalog-form select {
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.catalog-group {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+}
+
+.catalog-group h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
 .catalog-list {
   display: grid;
   gap: 8px;
@@ -229,6 +256,14 @@ select {
   gap: 12px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
+}
+
+.catalog-item select {
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
 }
 
 .catalog-item:first-child {
@@ -552,7 +587,8 @@ dialog::backdrop {
 
   .form-grid,
   .method-row,
-  .catalog-form {
+  .catalog-form,
+  .catalog-form-grouped {
     grid-template-columns: 1fr;
   }
 

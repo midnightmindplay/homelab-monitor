@@ -42,6 +42,7 @@
             <select id="group-by">
               <option value="location">Location</option>
               <option value="device_type">Device type</option>
+              <option value="device_group">Device group</option>
               <option value="model">Model</option>
               <option value="none">None</option>
             </select>
@@ -64,7 +65,7 @@
       <div class="view-toolbar">
         <div>
           <h2>Config</h2>
-          <p class="muted">Build location and device type options first, then add devices. Model is free text.</p>
+          <p class="muted">Build location and grouped device type options first, then add devices. Model is free text.</p>
         </div>
       </div>
 
@@ -84,12 +85,19 @@
       </section>
 
       <section id="config-panel-device-types" class="config-card catalog-panel" hidden>
+        <h3>Device type groups</h3>
+        <form class="catalog-form" data-catalog="device-type-groups">
+          <input name="name" maxlength="120" placeholder="Add a group, e.g. Network devices" required />
+          <button type="submit" class="btn primary">Add group</button>
+        </form>
+        <div class="catalog-list" data-catalog-list="device-type-groups"></div>
         <h3>Device types</h3>
-        <form class="catalog-form" data-catalog="device-types">
-          <input name="name" maxlength="80" placeholder="Add a device type, e.g. Server" required />
+        <form class="catalog-form catalog-form-grouped" data-catalog="device-types">
+          <input name="name" maxlength="80" placeholder="Add a device type, e.g. Switch" required />
+          <select name="group" required></select>
           <button type="submit" class="btn primary">Add device type</button>
         </form>
-        <div class="catalog-list" data-catalog-list="device-types"></div>
+        <div class="catalog-list grouped" data-catalog-list="device-types"></div>
       </section>
 
       <div id="config-panel-devices" hidden>

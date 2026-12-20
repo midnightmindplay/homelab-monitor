@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app import db
 from app.checker import check_host, tcp_ping
 from app.schemas import (
+    CatalogGroupUpdate,
     CatalogOption,
     CatalogResponse,
     CatalogWrite,
@@ -27,6 +28,7 @@ from app.schemas import (
 CATALOG_KIND_MAP = {
     "locations": "location",
     "device-types": "device_type",
+    "device-type-groups": "device_type_group",
 }
 
 APP_DIR = Path(__file__).resolve().parent
@@ -98,9 +100,20 @@ def create_catalog_option(catalog_key: str, payload: CatalogWrite) -> dict:
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
     try:
-        return db.add_catalog_option(kind, payload.name)
+        return db.add_catalog_option(kind, payload.name, payload.group)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/catalogs/device-types/{option_id}", response_model=CatalogOption)
+def update_device_type(option_id: int, payload: CatalogGroupUpdate) -> dict:
+    try:
+        updated = db.update_device_type_group(option_id, payload.group)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Option not found")
+    return updated
 
 
 @app.delete("/api/catalogs/{catalog_key}/{option_id}", status_code=204)

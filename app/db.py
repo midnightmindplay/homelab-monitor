@@ -48,12 +48,17 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     UNIQUE(kind, name)
 );
 """
 
-CATALOG_KINDS = ("location", "device_type")
+CATALOG_KINDS = ("location", "device_type", "device_type_group")
+DEFAULT_DEVICE_TYPE_GROUPS = {
+    "Network devices": {"ap", "switch", "firewall"},
+    "Computer devices": {"server"},
+}
 
 HISTORY_LIMIT = 40
 
@@ -141,14 +146,45 @@ def _migrate_hardware_types_to_device_types(conn: sqlite3.Connection) -> None:
             )
 
 
+def _seed_device_type_groups(conn: sqlite3.Connection) -> None:
+    now = utc_now()
+    for group_name in DEFAULT_DEVICE_TYPE_GROUPS:
+        if not _catalog_has_name(conn, "device_type_group", group_name):
+            conn.execute(
+                """
+                INSERT INTO catalog_options (kind, name, group_name, created_at)
+                VALUES ('device_type_group', ?, '', ?)
+                """,
+                (group_name, now),
+            )
+    device_types = conn.execute(
+        "SELECT id, name, group_name FROM catalog_options WHERE kind = 'device_type'"
+    ).fetchall()
+    for row in device_types:
+        if (row["group_name"] or "").strip():
+            continue
+        assigned = ""
+        for group_name, members in DEFAULT_DEVICE_TYPE_GROUPS.items():
+            if row["name"].strip().lower() in members:
+                assigned = group_name
+                break
+        if assigned:
+            conn.execute(
+                "UPDATE catalog_options SET group_name = ? WHERE id = ?",
+                (assigned, row["id"]),
+            )
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
         _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
         _migrate_hardware_types_to_device_types(conn)
         _seed_catalog_from_hosts(conn)
+        _seed_device_type_groups(conn)
 
 
 @contextmanager
@@ -380,10 +416,10 @@ def list_catalog(kind: str) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, kind, name, created_at
+            SELECT id, kind, name, group_name, created_at
             FROM catalog_options
             WHERE kind = ?
-            ORDER BY name COLLATE NOCASE
+            ORDER BY group_name COLLATE NOCASE, name COLLATE NOCASE
             """,
             (kind,),
         ).fetchall()
@@ -393,6 +429,7 @@ def list_catalog(kind: str) -> list[dict[str, Any]]:
 def list_catalogs() -> dict[str, list[dict[str, Any]]]:
     return {
         "locations": list_catalog("location"),
+        "device_type_groups": list_catalog("device_type_group"),
         "device_types": list_catalog("device_type"),
     }
 
@@ -401,32 +438,62 @@ def catalog_names(kind: str) -> set[str]:
     return {item["name"] for item in list_catalog(kind)}
 
 
-def add_catalog_option(kind: str, name: str) -> dict[str, Any]:
+def add_catalog_option(kind: str, name: str, group_name: str = "") -> dict[str, Any]:
     existing = {item.lower() for item in catalog_names(kind)}
     if name.lower() in existing:
         raise ValueError("That option already exists")
+    group_name = (group_name or "").strip()
+    if kind == "device_type":
+        if not group_name:
+            raise ValueError("Select a device type group first")
+        if group_name not in catalog_names("device_type_group"):
+            raise ValueError("That device type group does not exist")
+    else:
+        group_name = ""
     now = utc_now()
     with connect() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO catalog_options (kind, name, created_at)
-            VALUES (?, ?, ?)
+            INSERT INTO catalog_options (kind, name, group_name, created_at)
+            VALUES (?, ?, ?, ?)
             """,
-            (kind, name, now),
+            (kind, name, group_name, now),
         )
         option_id = int(cursor.lastrowid)
         row = conn.execute(
-            "SELECT id, kind, name, created_at FROM catalog_options WHERE id = ?",
+            "SELECT id, kind, name, group_name, created_at FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
     return dict(row)
+
+
+def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] | None:
+    group_name = group_name.strip()
+    if group_name not in catalog_names("device_type_group"):
+        raise ValueError("That device type group does not exist")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM catalog_options WHERE id = ? AND kind = 'device_type'",
+            (option_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        conn.execute(
+            "UPDATE catalog_options SET group_name = ? WHERE id = ?",
+            (group_name, option_id),
+        )
+        updated = conn.execute(
+            "SELECT id, kind, name, group_name, created_at FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+    return dict(updated)
 
 
 def delete_catalog_option(kind: str, option_id: int) -> bool:
     column = {
         "location": "location",
         "device_type": "device_type",
-    }[kind]
+    }.get(kind)
     with connect() as conn:
         row = conn.execute(
             "SELECT id, name FROM catalog_options WHERE id = ? AND kind = ?",
@@ -434,11 +501,23 @@ def delete_catalog_option(kind: str, option_id: int) -> bool:
         ).fetchone()
         if row is None:
             return False
-        in_use = conn.execute(
-            f"SELECT 1 FROM hosts WHERE {column} = ? LIMIT 1",
-            (row["name"],),
-        ).fetchone()
-        if in_use:
-            raise ValueError("That option is assigned to a device")
+        if kind == "device_type_group":
+            in_use = conn.execute(
+                """
+                SELECT 1 FROM catalog_options
+                WHERE kind = 'device_type' AND group_name = ?
+                LIMIT 1
+                """,
+                (row["name"],),
+            ).fetchone()
+            if in_use:
+                raise ValueError("That group still has device types")
+        else:
+            in_use = conn.execute(
+                f"SELECT 1 FROM hosts WHERE {column} = ? LIMIT 1",
+                (row["name"],),
+            ).fetchone()
+            if in_use:
+                raise ValueError("That option is assigned to a device")
         conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
         return True

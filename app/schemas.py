@@ -127,23 +127,42 @@ class CatalogOption(BaseModel):
     id: int
     kind: str
     name: str
+    group_name: str = ""
     created_at: str
 
 
 class CatalogWrite(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    group: str = Field(default="", max_length=120)
+
+    @field_validator("name", "group")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("name")
     @classmethod
-    def strip_name(cls, value: str) -> str:
+    def require_name(cls, value: str) -> str:
+        if not value:
+            raise ValueError("name is required")
+        return value
+
+
+class CatalogGroupUpdate(BaseModel):
+    group: str = Field(min_length=1, max_length=120)
+
+    @field_validator("group")
+    @classmethod
+    def strip_group(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
-            raise ValueError("name is required")
+            raise ValueError("group is required")
         return stripped
 
 
 class CatalogResponse(BaseModel):
     locations: list[CatalogOption]
+    device_type_groups: list[CatalogOption]
     device_types: list[CatalogOption]
 
 
