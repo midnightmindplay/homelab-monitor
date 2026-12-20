@@ -569,7 +569,10 @@ function renderCatalogs() {
         )
         .join("");
       const groupId = groupIds.get(group) || "";
-      return `<section class="catalog-group${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)}</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
+      const countLabel = collapsed
+        ? `<span class="catalog-group-count">${items.length}</span>`
+        : "";
+      return `<section class="catalog-group${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)}${countLabel}</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
     })
     .join("");
 }

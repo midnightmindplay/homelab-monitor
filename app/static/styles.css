@@ -420,6 +420,12 @@ select {
   display: none;
 }
 
+.catalog-group-count {
+  margin-left: auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .drag-handle {
   color: var(--muted);
   letter-spacing: -0.2em;
