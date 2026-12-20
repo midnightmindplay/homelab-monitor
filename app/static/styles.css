@@ -450,14 +450,16 @@ select {
 .catalog-item[draggable="true"],
 .catalog-group[draggable="true"],
 .config-device[draggable="true"],
-.config-location-group[draggable="true"] {
+.config-location-group[draggable="true"],
+.config-type-group[draggable="true"] {
   cursor: grab;
 }
 
 .catalog-item.dragging,
 .catalog-group.dragging,
 .config-device.dragging,
-.config-location-group.dragging {
+.config-location-group.dragging,
+.config-type-group.dragging {
   opacity: 0.55;
 }
 

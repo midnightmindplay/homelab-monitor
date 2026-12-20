@@ -650,15 +650,7 @@ function orderedConfigDeviceTypes(hosts) {
     if (!grouped.has(typeName)) grouped.set(typeName, []);
     grouped.get(typeName).push(host);
   }
-  const catalogOrder = (state.catalogs.device_types || []).map((item) => item.name);
-  const names = [...grouped.keys()].sort((a, b) => {
-    if (a === "Discovered") return -1;
-    if (b === "Discovered") return 1;
-    const left = catalogOrder.indexOf(a);
-    const right = catalogOrder.indexOf(b);
-    return (left === -1 ? 999 : left) - (right === -1 ? 999 : right) || a.localeCompare(b);
-  });
-  return names.map((name) => [name, grouped.get(name)]);
+  return [...grouped.entries()];
 }
 
 function renderConfig() {
@@ -690,9 +682,10 @@ function renderConfig() {
           const typeCollapsed = state.collapsedConfigDeviceTypes.has(typeKey);
           const discovered = deviceType === "Discovered";
           return `
-            <section class="config-type-group${typeCollapsed ? " collapsed" : ""}${discovered ? " discovered-type-group" : ""}">
+            <section class="config-type-group${typeCollapsed ? " collapsed" : ""}${discovered ? " discovered-type-group" : ""}" draggable="true" data-sort-item data-sort-id="${escapeHtml(deviceType)}">
               <h5>
                 <button type="button" class="catalog-collapse" data-collapse-config-type="${escapeHtml(typeKey)}" aria-expanded="${typeCollapsed ? "false" : "true"}" aria-label="${typeCollapsed ? "Expand" : "Collapse"} ${escapeHtml(deviceType)}">${typeCollapsed ? "▸" : "▾"}</button>
+                <span class="drag-handle" aria-hidden="true">⋮⋮</span>
                 ${escapeHtml(deviceType)} (${typeHosts.length})
               </h5>
               <div class="config-type-devices" data-sort-list="hosts" data-sort-location="${escapeHtml(location)}"${typeCollapsed ? " hidden" : ""}>
@@ -709,7 +702,7 @@ function renderConfig() {
             <span class="drag-handle" aria-hidden="true">⋮⋮</span>
             ${escapeHtml(location)} (${hosts.length})
           </h4>
-          <div class="config-location-devices"${locationCollapsed ? " hidden" : ""}>${typeBlocks}</div>
+          <div class="config-location-devices" data-sort-list="config-device-types" data-sort-location="${escapeHtml(location)}"${locationCollapsed ? " hidden" : ""}>${typeBlocks}</div>
         </section>
       `;
     })
@@ -986,10 +979,10 @@ async function persistSort(list) {
   if (!kind || !items.length) {
     throw new Error("Nothing to reorder");
   }
-  if (kind === "hosts") {
-    const locationGroup = list.closest(".config-location-group");
-    const location = locationGroup?.dataset.sortLocation || list.dataset.sortLocation;
-    const ids = [...(locationGroup || list).querySelectorAll(".config-device[data-sort-id]")].map((item) =>
+  if (kind === "hosts" || kind === "config-device-types") {
+    const locationGroup = list.closest(".config-location-group") || list;
+    const location = locationGroup.dataset.sortLocation || list.dataset.sortLocation;
+    const ids = [...locationGroup.querySelectorAll(".config-device[data-sort-id]")].map((item) =>
       Number(item.dataset.sortId)
     );
     await api("/api/hosts/reorder", {
