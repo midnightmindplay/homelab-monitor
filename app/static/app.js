@@ -884,7 +884,11 @@ function renderDiscoverDevice(host) {
     <article class="discover-result-row">
       <div>
         <strong>${escapeHtml(host.name)}</strong>
-        <div class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}</div>
+        <div class="muted">${
+          host.source_node || host.source_id
+            ? `Node ${escapeHtml(host.source_node || "—")} · ID ${escapeHtml(host.source_id || "—")} · ${escapeHtml(host.name)}`
+            : `${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}`
+        }</div>
       </div>
       <span class="muted">Added</span>
     </article>

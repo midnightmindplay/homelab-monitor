@@ -107,6 +107,8 @@ class MethodCheckRead(BaseModel):
 
 class HostRead(HostWrite):
     id: int
+    source_node: str = ""
+    source_id: str = ""
     last_status: str = "unknown"
     last_checked_at: str | None = None
     last_latency_ms: float | None = None

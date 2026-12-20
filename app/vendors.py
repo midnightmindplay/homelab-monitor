@@ -337,7 +337,15 @@ def classify_vendor_device(*values: Any) -> str:
     return "other"
 
 
-def _device(name: str, address: str, category: str, model: str = "", source: str = "controller-device") -> dict[str, Any] | None:
+def _device(
+    name: str,
+    address: str,
+    category: str,
+    model: str = "",
+    source: str = "controller-device",
+    node: str = "",
+    source_id: str = "",
+) -> dict[str, Any] | None:
     address = (address or "").strip()
     if not address:
         return None
@@ -347,6 +355,8 @@ def _device(name: str, address: str, category: str, model: str = "", source: str
         "category": category,
         "model": model or "",
         "source": source,
+        "node": (node or "").strip(),
+        "source_id": (source_id or "").strip(),
     }
 
 
@@ -418,6 +428,8 @@ def test_connection(vendor_id: str, settings: dict[str, str]) -> dict[str, Any]:
                 "ip_or_hostname": item["ip_or_hostname"],
                 "category": item["category"],
                 "model": item.get("model") or "",
+                "node": item.get("node") or "",
+                "source_id": item.get("source_id") or "",
             }
             for item in inventory[:8]
         ],
@@ -861,22 +873,91 @@ def _proxmox_guest_address(base: str, headers: dict[str, str], node: str, kind: 
     return ""
 
 
+def _proxmox_guest_device(
+    base: str,
+    headers: dict[str, str],
+    node: str,
+    kind: str,
+    vmid: Any,
+    name: str,
+) -> dict[str, Any] | None:
+    guest_name = (name or str(vmid or "")).strip()
+    address = _proxmox_guest_address(base, headers, node, kind, vmid)
+    return _device(
+        guest_name,
+        address or guest_name,
+        "computer",
+        "Proxmox VM" if kind == "qemu" else "Proxmox container",
+        node=node,
+        source_id=str(vmid or ""),
+    )
+
+
 def _proxmox_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
     _require(settings, "url")
     base, headers = _proxmox_headers(settings)
     payload = _request("GET", f"{base}/api2/json/cluster/resources", headers=headers)
     devices = []
+    nodes: list[str] = []
+    seen_guests: set[tuple[str, str]] = set()
     for item in payload.get("data") or []:
         kind = item.get("type")
-        name = item.get("name") or item.get("node") or str(item.get("vmid") or "")
+        node = str(item.get("node") or item.get("name") or "")
         if kind == "node":
-            address = _proxmox_node_address(base, headers, str(item.get("node") or name))
-            devices.append(_device(name, address, "computer", "Proxmox node"))
+            node_name = node or str(item.get("id") or "")
+            address = _proxmox_node_address(base, headers, node_name)
+            devices.append(
+                _device(
+                    node_name,
+                    address,
+                    "computer",
+                    "Proxmox node",
+                    node=node_name,
+                    source_id=str(item.get("id") or f"node/{node_name}"),
+                )
+            )
+            if node_name:
+                nodes.append(node_name)
             continue
         if kind not in {"qemu", "lxc"}:
             continue
-        address = _proxmox_guest_address(base, headers, str(item.get("node") or ""), kind, item.get("vmid"))
-        devices.append(_device(name, address or name, "computer", "Proxmox VM" if kind == "qemu" else "Proxmox container"))
+        vmid = item.get("vmid")
+        seen_guests.add((node, str(vmid or "")))
+        devices.append(
+            _proxmox_guest_device(
+                base,
+                headers,
+                node,
+                kind,
+                vmid,
+                str(item.get("name") or ""),
+            )
+        )
+    for node in nodes:
+        for kind, path in (("qemu", "qemu"), ("lxc", "lxc")):
+            try:
+                guests = _request(
+                    "GET",
+                    f"{base}/api2/json/nodes/{urllib.parse.quote(node)}/{path}",
+                    headers=headers,
+                )
+            except VendorError:
+                continue
+            for item in guests.get("data") or []:
+                vmid = str(item.get("vmid") or "")
+                if not vmid or (node, vmid) in seen_guests:
+                    continue
+                seen_guests.add((node, vmid))
+                devices.append(
+                    _proxmox_guest_device(
+                        base,
+                        headers,
+                        node,
+                        kind,
+                        vmid,
+                        str(item.get("name") or ""),
+                    )
+                )
     return devices
 
 

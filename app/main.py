@@ -461,6 +461,8 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                         "location": current["location"],
                         "device_type": type_name,
                         "model": device.get("model") or current.get("model") or "",
+                        "source_node": device.get("node") or current.get("source_node") or "",
+                        "source_id": device.get("source_id") or current.get("source_id") or "",
                         "ip_or_hostname": current["ip_or_hostname"],
                         "tags": ["discovered", device["category"]],
                         "connection_methods": current["connection_methods"],
@@ -474,6 +476,8 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                 "location": payload.location,
                 "device_type": type_name,
                 "model": device.get("model") or "",
+                "source_node": device.get("node") or "",
+                "source_id": device.get("source_id") or "",
                 "ip_or_hostname": address,
                 "tags": ["discovered", device["category"]],
                 "connection_methods": [

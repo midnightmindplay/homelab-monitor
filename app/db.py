@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS hosts (
     device_type TEXT NOT NULL DEFAULT '',
     hardware_type TEXT NOT NULL DEFAULT '',
     model TEXT NOT NULL DEFAULT '',
+    source_node TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT '',
     ip_or_hostname TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '[]',
     connection_methods TEXT NOT NULL DEFAULT '[]',
@@ -321,6 +323,8 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
         _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "hosts", "source_node", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "hosts", "source_id", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "poll_interval_seconds", "INTEGER NOT NULL DEFAULT 60")
         _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
@@ -372,6 +376,8 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "location": row["location"],
         "device_type": row["device_type"] if "device_type" in row.keys() else "",
         "model": row["model"] if "model" in row.keys() else "",
+        "source_node": row["source_node"] if "source_node" in row.keys() else "",
+        "source_id": row["source_id"] if "source_id" in row.keys() else "",
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
         "connection_methods": _normalize_methods(
@@ -512,15 +518,17 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
         cursor = conn.execute(
             """
             INSERT INTO hosts (
-                name, location, device_type, model, ip_or_hostname, tags,
+                name, location, device_type, model, source_node, source_id, ip_or_hostname, tags,
                 connection_methods, poll_interval_seconds, sort_order, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["name"],
                 location,
                 payload.get("device_type") or "",
                 payload.get("model") or "",
+                payload.get("source_node") or "",
+                payload.get("source_id") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(_normalize_methods(payload.get("connection_methods") or [])),
@@ -559,6 +567,8 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 location = ?,
                 device_type = ?,
                 model = ?,
+                source_node = ?,
+                source_id = ?,
                 ip_or_hostname = ?,
                 tags = ?,
                 connection_methods = ?,
@@ -575,6 +585,8 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 payload.get("location") or "",
                 payload.get("device_type") or "",
                 payload.get("model") or "",
+                payload["source_node"] if "source_node" in payload else existing.get("source_node") or "",
+                payload["source_id"] if "source_id" in payload else existing.get("source_id") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(incoming_methods),
