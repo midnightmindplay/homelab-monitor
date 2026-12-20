@@ -609,6 +609,12 @@ h1 {
   cursor: pointer;
 }
 
+.device-type-summary strong {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .nested-devices {
   margin-left: 8px;
 }
