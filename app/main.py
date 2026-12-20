@@ -310,6 +310,11 @@ def get_discovery_settings() -> dict:
     return db.public_discovery_settings()
 
 
+@app.get("/api/discovery/keys")
+def get_saved_api_keys() -> dict:
+    return {"keys": db.list_saved_api_keys()}
+
+
 @app.put("/api/discovery/settings")
 def save_discovery_settings(payload: DiscoverySettingsWrite) -> dict:
     try:

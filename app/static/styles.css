@@ -806,7 +806,8 @@ dialog::backdrop {
 
 #host-form,
 #reassign-form,
-#discover-form {
+#discover-form,
+#api-keys-form {
   padding: 18px;
   display: grid;
   gap: 16px;
@@ -814,6 +815,41 @@ dialog::backdrop {
 
 #discover-dialog {
   width: min(480px, calc(100vw - 24px));
+}
+
+#api-keys-dialog {
+  width: min(640px, calc(100vw - 24px));
+}
+
+.api-keys-list {
+  display: grid;
+  gap: 10px;
+}
+
+.api-key-row {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.api-key-row header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.api-key-row strong {
+  font-weight: 700;
+}
+
+.api-key-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  word-break: break-all;
 }
 
 #reassign-dialog {

@@ -1024,6 +1024,32 @@ def public_vendor_settings(vendor_id: str) -> dict[str, Any]:
     }
 
 
+def list_saved_api_keys() -> list[dict[str, str]]:
+    from app.vendors import vendor_catalog
+
+    saved: list[dict[str, str]] = []
+    for vendor in vendor_catalog():
+        settings = get_vendor_settings(vendor["id"])
+        url = settings.get("url") or ""
+        for field in vendor["fields"]:
+            if not field.get("secret"):
+                continue
+            value = settings.get(field["key"]) or ""
+            if not value:
+                continue
+            saved.append(
+                {
+                    "vendor": vendor["id"],
+                    "name": vendor["name"],
+                    "key": field["key"],
+                    "label": field["label"],
+                    "url": url,
+                    "value": value,
+                }
+            )
+    return saved
+
+
 def public_discovery_settings() -> dict[str, Any]:
     from app.vendors import vendor_catalog
 

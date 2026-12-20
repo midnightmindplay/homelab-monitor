@@ -25,6 +25,7 @@ const reassignDialog = document.getElementById("reassign-dialog");
 const reassignForm = document.getElementById("reassign-form");
 const discoverDialog = document.getElementById("discover-dialog");
 const discoverForm = document.getElementById("discover-form");
+const apiKeysDialog = document.getElementById("api-keys-dialog");
 const form = document.getElementById("host-form");
 const methodsList = document.getElementById("methods-list");
 const configForm = document.getElementById("config-form");
@@ -1483,6 +1484,47 @@ function closeDiscoverDialog() {
   document.getElementById("discover-error").hidden = true;
 }
 
+function closeApiKeysDialog() {
+  apiKeysDialog.close();
+  document.getElementById("api-keys-error").hidden = true;
+}
+
+async function openApiKeysDialog() {
+  const list = document.getElementById("api-keys-list");
+  const errorEl = document.getElementById("api-keys-error");
+  errorEl.hidden = true;
+  list.innerHTML = `<p class="muted">Loading saved API keys…</p>`;
+  apiKeysDialog.showModal();
+  try {
+    const payload = await api("/api/discovery/keys");
+    const keys = payload.keys || [];
+    if (!keys.length) {
+      list.innerHTML = `<p class="empty">No API keys are saved yet.</p>`;
+      return;
+    }
+    list.innerHTML = keys
+      .map(
+        (item) => `
+          <article class="api-key-row">
+            <header>
+              <div>
+                <strong>${escapeHtml(item.name)}</strong>
+                <div class="muted">${escapeHtml(item.label)}${item.url ? ` · ${escapeHtml(item.url)}` : ""}</div>
+              </div>
+              <button type="button" class="btn ghost" data-copy-api-key="${escapeHtml(item.value)}">Copy</button>
+            </header>
+            <div class="api-key-value">${escapeHtml(item.value)}</div>
+          </article>
+        `
+      )
+      .join("");
+  } catch (error) {
+    list.innerHTML = "";
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
+  }
+}
+
 document.getElementById("vendor-docs-btn").addEventListener("click", () => {
   const url = document.getElementById("vendor-docs-btn").dataset.docsUrl;
   if (url) {
@@ -1563,6 +1605,24 @@ document.getElementById("add-device-btn").addEventListener("click", () => {
 document.getElementById("cancel-add-device-btn").addEventListener("click", () => {
   resetConfigForm();
   setAddDeviceFormVisible(false);
+});
+
+document.getElementById("show-api-keys-btn").addEventListener("click", () => {
+  openApiKeysDialog();
+});
+document.getElementById("close-api-keys-btn").addEventListener("click", closeApiKeysDialog);
+document.getElementById("close-api-keys-footer-btn").addEventListener("click", closeApiKeysDialog);
+document.getElementById("api-keys-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-copy-api-key]");
+  if (!button) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(button.dataset.copyApiKey);
+    showToast("Copied API key");
+  } catch {
+    showToast("Copy failed");
+  }
 });
 
 document.getElementById("discover-devices-btn").addEventListener("click", () => {

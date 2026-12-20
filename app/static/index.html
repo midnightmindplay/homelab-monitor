@@ -112,7 +112,10 @@
       <section id="config-panel-controller" class="config-card catalog-panel" hidden>
         <div class="methods-header">
           <h3>Discover</h3>
-          <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+          <div class="toolbar-group">
+            <button type="button" class="btn primary" id="show-api-keys-btn">Show saved API keys</button>
+            <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+          </div>
         </div>
         <p>If your controller supports API integration pick your hardware vendor.</p>
         <div class="discover-vendor-row">
@@ -256,6 +259,23 @@
           <div class="dialog-footer-right">
             <button type="button" class="btn ghost" id="cancel-reassign-btn">Cancel</button>
             <button type="submit" class="btn danger" id="confirm-reassign-btn">Reassign and delete</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="api-keys-dialog">
+      <form id="api-keys-form" method="dialog">
+        <header class="dialog-header">
+          <h2>Saved API keys</h2>
+          <button type="button" class="icon-btn" id="close-api-keys-btn" aria-label="Close">×</button>
+        </header>
+        <p class="muted">Every saved vendor API key, token, client secret, and password is listed here.</p>
+        <div id="api-keys-list" class="api-keys-list"></div>
+        <p id="api-keys-error" class="form-error" hidden></p>
+        <footer class="dialog-footer">
+          <div class="dialog-footer-right">
+            <button type="button" class="btn primary" id="close-api-keys-footer-btn">Close</button>
           </div>
         </footer>
       </form>
