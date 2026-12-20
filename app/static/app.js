@@ -800,8 +800,8 @@ function renderConfigDevice(host) {
       <div class="config-device-body">
         <div class="config-device-line">
           <strong>${escapeHtml(host.name)}</strong>
-          <span>${escapeHtml(host.device_type || "No device type")}</span>
           <span>${escapeHtml(host.ip_or_hostname)}</span>
+          <span>${escapeHtml(host.device_type || "No device type")}</span>
         </div>
         ${methods ? `<ul class="config-method-list">${methods}</ul>` : `<p class="muted">No connection methods</p>`}
       </div>
