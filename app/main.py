@@ -27,7 +27,6 @@ from app.schemas import (
 CATALOG_KIND_MAP = {
     "locations": "location",
     "device-types": "device_type",
-    "hardware-types": "hardware_type",
 }
 
 APP_DIR = Path(__file__).resolve().parent
@@ -65,7 +64,6 @@ def meta() -> MetaResponse:
     return MetaResponse(
         locations=[item["name"] for item in catalogs["locations"]],
         device_types=[item["name"] for item in catalogs["device_types"]],
-        hardware_types=[item["name"] for item in catalogs["hardware_types"]],
         tags=tags,
         connection_types=CONNECTION_TYPES,
     )
@@ -75,7 +73,6 @@ def _validate_host_catalogs(payload: HostWrite) -> None:
     checks = (
         ("location", payload.location, "locations"),
         ("device_type", payload.device_type, "device types"),
-        ("hardware_type", payload.hardware_type, "hardware types"),
     )
     for kind, value, label in checks:
         if not value:

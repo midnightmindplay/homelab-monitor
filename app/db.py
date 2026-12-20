@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     location TEXT NOT NULL DEFAULT '',
     device_type TEXT NOT NULL DEFAULT '',
     hardware_type TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
     ip_or_hostname TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '[]',
     connection_methods TEXT NOT NULL DEFAULT '[]',
@@ -52,7 +53,7 @@ CREATE TABLE IF NOT EXISTS catalog_options (
 );
 """
 
-CATALOG_KINDS = ("location", "device_type", "hardware_type")
+CATALOG_KINDS = ("location", "device_type")
 
 HISTORY_LIMIT = 40
 
@@ -69,9 +70,9 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition
 
 def _seed_catalog_from_hosts(conn: sqlite3.Connection) -> None:
     now = utc_now()
-    rows = conn.execute("SELECT location, hardware_type FROM hosts").fetchall()
+    rows = conn.execute("SELECT location, device_type FROM hosts").fetchall()
     for row in rows:
-        for kind, value in (("location", row["location"]), ("hardware_type", row["hardware_type"])):
+        for kind, value in (("location", row["location"]), ("device_type", row["device_type"])):
             name = (value or "").strip()
             if not name:
                 continue
@@ -84,11 +85,69 @@ def _seed_catalog_from_hosts(conn: sqlite3.Connection) -> None:
             )
 
 
+def _catalog_has_name(conn: sqlite3.Connection, kind: str, name: str) -> bool:
+    rows = conn.execute(
+        "SELECT name FROM catalog_options WHERE kind = ?",
+        (kind,),
+    ).fetchall()
+    return any(row["name"].lower() == name.lower() for row in rows)
+
+
+def _migrate_hardware_types_to_device_types(conn: sqlite3.Connection) -> None:
+    now = utc_now()
+    hardware_options = conn.execute(
+        "SELECT name FROM catalog_options WHERE kind = 'hardware_type'"
+    ).fetchall()
+    for row in hardware_options:
+        name = (row["name"] or "").strip()
+        if name and not _catalog_has_name(conn, "device_type", name):
+            conn.execute(
+                """
+                INSERT INTO catalog_options (kind, name, created_at)
+                VALUES ('device_type', ?, ?)
+                """,
+                (name, now),
+            )
+    conn.execute("DELETE FROM catalog_options WHERE kind = 'hardware_type'")
+
+    hosts = conn.execute(
+        "SELECT id, device_type, hardware_type, model FROM hosts"
+    ).fetchall()
+    for host in hosts:
+        device_type = (host["device_type"] or "").strip()
+        hardware_type = (host["hardware_type"] or "").strip()
+        model = (host["model"] or "").strip()
+        if not device_type and hardware_type:
+            device_type = hardware_type
+            hardware_type = ""
+        elif not model and hardware_type and hardware_type != device_type:
+            model = hardware_type
+            hardware_type = ""
+        conn.execute(
+            """
+            UPDATE hosts
+            SET device_type = ?, hardware_type = ?, model = ?
+            WHERE id = ?
+            """,
+            (device_type, hardware_type, model, host["id"]),
+        )
+        if device_type and not _catalog_has_name(conn, "device_type", device_type):
+            conn.execute(
+                """
+                INSERT INTO catalog_options (kind, name, created_at)
+                VALUES ('device_type', ?, ?)
+                """,
+                (device_type, now),
+            )
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
         _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
+        _migrate_hardware_types_to_device_types(conn)
         _seed_catalog_from_hosts(conn)
 
 
@@ -124,7 +183,7 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "name": row["name"],
         "location": row["location"],
         "device_type": row["device_type"] if "device_type" in row.keys() else "",
-        "hardware_type": row["hardware_type"],
+        "model": row["model"] if "model" in row.keys() else "",
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
         "connection_methods": _loads_list(row["connection_methods"]),
@@ -196,7 +255,7 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
         cursor = conn.execute(
             """
             INSERT INTO hosts (
-                name, location, device_type, hardware_type, ip_or_hostname, tags,
+                name, location, device_type, model, ip_or_hostname, tags,
                 connection_methods, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
@@ -204,7 +263,7 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
                 payload["name"],
                 payload.get("location") or "",
                 payload.get("device_type") or "",
-                payload.get("hardware_type") or "",
+                payload.get("model") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(payload.get("connection_methods") or []),
@@ -233,7 +292,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 name = ?,
                 location = ?,
                 device_type = ?,
-                hardware_type = ?,
+                model = ?,
                 ip_or_hostname = ?,
                 tags = ?,
                 connection_methods = ?,
@@ -248,7 +307,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 payload["name"],
                 payload.get("location") or "",
                 payload.get("device_type") or "",
-                payload.get("hardware_type") or "",
+                payload.get("model") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(payload.get("connection_methods") or []),
@@ -335,7 +394,6 @@ def list_catalogs() -> dict[str, list[dict[str, Any]]]:
     return {
         "locations": list_catalog("location"),
         "device_types": list_catalog("device_type"),
-        "hardware_types": list_catalog("hardware_type"),
     }
 
 
@@ -368,7 +426,6 @@ def delete_catalog_option(kind: str, option_id: int) -> bool:
     column = {
         "location": "location",
         "device_type": "device_type",
-        "hardware_type": "hardware_type",
     }[kind]
     with connect() as conn:
         row = conn.execute(

@@ -18,7 +18,7 @@ Each host stores:
 | `name` | Display name |
 | `location` | Site, rack, or room from the Config catalog |
 | `device_type` | Device type from the Config catalog |
-| `hardware_type` | Hardware type from the Config catalog |
+| `model` | Free-text model name |
 | `ip_or_hostname` | Primary address |
 | `tags` | List of strings |
 | `connection_methods` | List of `{type, target, label}` objects |
@@ -54,8 +54,8 @@ The SQLite file is created automatically on first start.
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
 - **Dashboard** shows a compact uptime bar for each device, with the device name and last checked time.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
-- **Config** has a submenu for **Locations**, **Device types**, **Hardware types**, and **Devices**. Only the form for the selected submenu button is shown.
-- Add catalog options first. The Add device form only allows those saved dropdown values.
+- **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
+- Add location and device type options first. The Add device form only allows those saved dropdown values. Model is a free-text field.
 - Use **Devices** in Config to add more machines and edit or delete existing ones.
 - **Check all** refreshes up/down status and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
@@ -71,7 +71,7 @@ The SQLite file is created automatically on first start.
 - `POST /api/hosts/{id}/check` check one host
 - `POST /api/hosts/{id}/tcp-ping` TCP ping a host, optionally with `{"target": "host:port"}`
 - `POST /api/hosts/check` check every host
-- `GET /api/meta` configured locations, device types, hardware types, tags, and connection types
-- `GET /api/catalogs` list location, device type, and hardware type options
-- `POST /api/catalogs/{locations|device-types|hardware-types}` add a catalog option
+- `GET /api/meta` configured locations, device types, tags, and connection types
+- `GET /api/catalogs` list location and device type options
+- `POST /api/catalogs/{locations|device-types}` add a catalog option
 - `DELETE /api/catalogs/{kind}/{id}` delete an unused catalog option

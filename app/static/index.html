@@ -42,7 +42,7 @@
             <select id="group-by">
               <option value="location">Location</option>
               <option value="device_type">Device type</option>
-              <option value="hardware_type">Hardware type</option>
+              <option value="model">Model</option>
               <option value="none">None</option>
             </select>
           </label>
@@ -64,14 +64,13 @@
       <div class="view-toolbar">
         <div>
           <h2>Config</h2>
-          <p class="muted">Build location, device type, and hardware type options first, then add devices.</p>
+          <p class="muted">Build location and device type options first, then add devices. Model is free text.</p>
         </div>
       </div>
 
       <nav class="submenu" aria-label="Config">
         <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
         <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
-        <button type="button" class="menu-btn" data-config-view="hardware-types">Hardware types</button>
         <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
       </nav>
 
@@ -93,19 +92,10 @@
         <div class="catalog-list" data-catalog-list="device-types"></div>
       </section>
 
-      <section id="config-panel-hardware-types" class="config-card catalog-panel" hidden>
-        <h3>Hardware types</h3>
-        <form class="catalog-form" data-catalog="hardware-types">
-          <input name="name" maxlength="80" placeholder="Add a hardware type, e.g. Dell T20 Server" required />
-          <button type="submit" class="btn primary">Add hardware type</button>
-        </form>
-        <div class="catalog-list" data-catalog-list="hardware-types"></div>
-      </section>
-
       <div id="config-panel-devices" hidden>
       <form id="config-form" class="config-card">
         <h3>Add device</h3>
-        <p class="muted" id="config-dropdown-hint">Location, device type, and hardware type must be created in Config before they can be selected.</p>
+        <p class="muted" id="config-dropdown-hint">Location and device type must be created in Config before they can be selected. Model can be typed freely.</p>
         <div class="form-grid">
           <label>
             Name
@@ -124,8 +114,8 @@
             <select id="config-device-type" required></select>
           </label>
           <label>
-            Hardware type
-            <select id="config-hardware" required></select>
+            Model
+            <input id="config-model" maxlength="120" placeholder="e.g. Dell T20" />
           </label>
           <label class="full">
             Tags
@@ -175,8 +165,8 @@
             <select id="field-device-type" name="device_type" required></select>
           </label>
           <label>
-            Hardware type
-            <select id="field-hardware" name="hardware_type" required></select>
+            Model
+            <input id="field-model" name="model" maxlength="120" placeholder="e.g. Dell T20" />
           </label>
           <label class="full">
             Tags

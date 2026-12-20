@@ -1,7 +1,7 @@
 const state = {
   hosts: [],
-  meta: { locations: [], device_types: [], hardware_types: [], tags: [], connection_types: [] },
-  catalogs: { locations: [], device_types: [], hardware_types: [] },
+  meta: { locations: [], device_types: [], tags: [], connection_types: [] },
+  catalogs: { locations: [], device_types: [] },
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -94,7 +94,7 @@ function filteredHosts() {
       host.name,
       host.location,
       host.device_type,
-      host.hardware_type,
+      host.model,
       host.ip_or_hostname,
       ...(host.tags || []),
     ]
@@ -233,7 +233,7 @@ function renderDevices() {
                 </div>
                 <span class="status ${escapeHtml(host.last_status)}">${escapeHtml(formatChecked(host))}</span>
               </div>
-              <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.hardware_type || "Unknown hardware")}</p>
+              <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.model || "No model")}</p>
               <div class="tags">${tags}</div>
               <div class="methods">${methods || '<span class="muted">No connection methods</span>'}</div>
               <p class="muted">${escapeHtml(host.last_check_detail || "")}</p>
@@ -256,7 +256,6 @@ function catalogKeyToState(key) {
   return {
     locations: "locations",
     "device-types": "device_types",
-    "hardware-types": "hardware_types",
   }[key];
 }
 
@@ -284,11 +283,6 @@ function fillCatalogDropdowns(selected = {}) {
     selected.device_type ?? document.getElementById("config-device-type").value
   );
   fillSelect(
-    "config-hardware",
-    state.meta.hardware_types,
-    selected.hardware_type ?? document.getElementById("config-hardware").value
-  );
-  fillSelect(
     "field-location",
     state.meta.locations,
     selected.location ?? document.getElementById("field-location").value
@@ -297,11 +291,6 @@ function fillCatalogDropdowns(selected = {}) {
     "field-device-type",
     state.meta.device_types,
     selected.device_type ?? document.getElementById("field-device-type").value
-  );
-  fillSelect(
-    "field-hardware",
-    state.meta.hardware_types,
-    selected.hardware_type ?? document.getElementById("field-hardware").value
   );
 }
 
@@ -312,7 +301,6 @@ function setConfigView(view) {
   });
   document.getElementById("config-panel-locations").hidden = view !== "locations";
   document.getElementById("config-panel-device-types").hidden = view !== "device-types";
-  document.getElementById("config-panel-hardware-types").hidden = view !== "hardware-types";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
 }
 
@@ -320,7 +308,6 @@ function renderCatalogs() {
   const mapping = {
     locations: state.catalogs.locations,
     "device-types": state.catalogs.device_types,
-    "hardware-types": state.catalogs.hardware_types,
   };
   Object.entries(mapping).forEach(([key, items]) => {
     const list = document.querySelector(`[data-catalog-list="${key}"]`);
@@ -442,11 +429,10 @@ function openDialog(host = null) {
   fillCatalogDropdowns({
     location: host?.location || "",
     device_type: host?.device_type || "",
-    hardware_type: host?.hardware_type || "",
   });
   document.getElementById("field-location").value = host?.location || "";
   document.getElementById("field-device-type").value = host?.device_type || "";
-  document.getElementById("field-hardware").value = host?.hardware_type || "";
+  document.getElementById("field-model").value = host?.model || "";
   document.getElementById("field-tags").value = (host?.tags || []).join(", ");
   document.getElementById("delete-host-btn").hidden = !host;
   document.getElementById("form-error").hidden = true;
@@ -464,7 +450,7 @@ function readForm() {
     ip_or_hostname: document.getElementById("field-ip").value.trim(),
     location: document.getElementById("field-location").value.trim(),
     device_type: document.getElementById("field-device-type").value.trim(),
-    hardware_type: document.getElementById("field-hardware").value.trim(),
+    model: document.getElementById("field-model").value.trim(),
     tags: document
       .getElementById("field-tags")
       .value.split(",")
@@ -480,7 +466,7 @@ function readConfigForm() {
     ip_or_hostname: document.getElementById("config-ip").value.trim(),
     location: document.getElementById("config-location").value.trim(),
     device_type: document.getElementById("config-device-type").value.trim(),
-    hardware_type: document.getElementById("config-hardware").value.trim(),
+    model: document.getElementById("config-model").value.trim(),
     tags: document
       .getElementById("config-tags")
       .value.split(",")
