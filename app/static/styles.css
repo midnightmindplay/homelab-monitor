@@ -295,6 +295,17 @@ select {
   padding: 10px 0 10px 16px;
   border-top: 1px solid var(--line);
   text-align: left;
+  font-size: 12px;
+}
+
+.config-device strong {
+  font-weight: 700;
+}
+
+.config-device-line span,
+.config-method-list,
+.config-device .muted {
+  font-weight: 400;
 }
 
 .config-device-body {
@@ -357,7 +368,7 @@ select {
   gap: 8px;
   margin: 0 0 6px;
   color: var(--text);
-  font-size: 1.1rem;
+  font-size: 14px;
   font-weight: 700;
 }
 
