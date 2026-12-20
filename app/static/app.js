@@ -2,6 +2,7 @@ const state = {
   hosts: [],
   meta: { locations: [], device_types: [], tags: [], connection_types: [] },
   catalogs: { locations: [], device_type_groups: [], device_types: [] },
+  controller: { url: "https://192.168.1.1", username: "", site: "", has_api_key: false, has_password: false, configured: false },
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -421,7 +422,27 @@ function setConfigView(view) {
   });
   document.getElementById("config-panel-locations").hidden = view !== "locations";
   document.getElementById("config-panel-device-types").hidden = view !== "device-types";
+  document.getElementById("config-panel-controller").hidden = view !== "controller";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
+  if (view === "controller") {
+    fillControllerForm();
+  }
+}
+
+function fillControllerForm() {
+  const controller = state.controller || {};
+  document.getElementById("controller-url").value = controller.url || "https://192.168.1.1";
+  document.getElementById("controller-username").value = controller.username || "";
+  document.getElementById("controller-site").value = controller.site || "";
+  document.getElementById("controller-api-key").value = "";
+  document.getElementById("controller-password").value = "";
+  const status = document.getElementById("controller-status");
+  if (controller.configured) {
+    const auth = controller.has_api_key ? "API key saved" : "local login saved";
+    status.textContent = `Controller saved at ${controller.url}. ${auth}.`;
+  } else {
+    status.textContent = "Not connected yet. Save an API key or local login, then test the connection.";
+  }
 }
 
 function renderCatalogs() {
@@ -660,14 +681,16 @@ function readConfigForm() {
 }
 
 async function refresh() {
-  const [hosts, meta, catalogs] = await Promise.all([
+  const [hosts, meta, catalogs, controller] = await Promise.all([
     api("/api/hosts"),
     api("/api/meta"),
     api("/api/catalogs"),
+    api("/api/controller"),
   ]);
   state.hosts = hosts;
   state.meta = meta;
   state.catalogs = catalogs;
+  state.controller = controller;
   render();
 }
 
@@ -1014,6 +1037,55 @@ function closeDiscoverDialog() {
   discoverDialog.close();
   document.getElementById("discover-error").hidden = true;
 }
+
+document.getElementById("controller-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.getElementById("controller-error");
+  errorEl.hidden = true;
+  try {
+    state.controller = await api("/api/controller", {
+      method: "PUT",
+      body: JSON.stringify({
+        url: document.getElementById("controller-url").value.trim(),
+        username: document.getElementById("controller-username").value.trim(),
+        password: document.getElementById("controller-password").value,
+        api_key: document.getElementById("controller-api-key").value.trim(),
+        site: document.getElementById("controller-site").value.trim(),
+      }),
+    });
+    fillControllerForm();
+    showToast("Controller settings saved");
+  } catch (error) {
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
+  }
+});
+
+document.getElementById("controller-test-btn").addEventListener("click", async () => {
+  const errorEl = document.getElementById("controller-error");
+  const status = document.getElementById("controller-status");
+  errorEl.hidden = true;
+  try {
+    await api("/api/controller", {
+      method: "PUT",
+      body: JSON.stringify({
+        url: document.getElementById("controller-url").value.trim(),
+        username: document.getElementById("controller-username").value.trim(),
+        password: document.getElementById("controller-password").value,
+        api_key: document.getElementById("controller-api-key").value.trim(),
+        site: document.getElementById("controller-site").value.trim(),
+      }),
+    });
+    const result = await api("/api/controller/test", { method: "POST" });
+    state.controller = await api("/api/controller");
+    fillControllerForm();
+    status.textContent = `Connected to ${result.url}. Read ${result.devices} adopted device${result.devices === 1 ? "" : "s"} and ${result.clients} client${result.clients === 1 ? "" : "s"}.`;
+    showToast("UniFi controller connection works");
+  } catch (error) {
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
+  }
+});
 
 document.getElementById("discover-devices-btn").addEventListener("click", () => {
   fillCatalogDropdowns();

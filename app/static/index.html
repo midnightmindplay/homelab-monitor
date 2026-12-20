@@ -76,6 +76,7 @@
       <nav class="submenu" aria-label="Config">
         <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
         <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
+        <button type="button" class="menu-btn" data-config-view="controller">Controller</button>
         <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
       </nav>
 
@@ -102,6 +103,39 @@
           <button type="submit" class="btn primary">Add device type</button>
         </form>
         <div class="catalog-list grouped" data-catalog-list="device-types"></div>
+      </section>
+
+      <section id="config-panel-controller" class="config-card catalog-panel" hidden>
+        <h3>UniFi controller</h3>
+        <p class="muted">Connect to the local UniFi OS controller so Discover can read adopted devices and clients instead of guessing types. Create an API key in UniFi Network under Settings → Control Plane → Integrations, or use a local admin username and password.</p>
+        <form id="controller-form" class="form-grid">
+          <label class="full">
+            Controller URL
+            <input id="controller-url" maxlength="255" placeholder="https://192.168.1.1" required />
+          </label>
+          <label class="full">
+            API key
+            <input id="controller-api-key" type="password" maxlength="255" placeholder="Paste a new API key to replace the saved one" />
+          </label>
+          <label>
+            Local username
+            <input id="controller-username" maxlength="120" autocomplete="username" />
+          </label>
+          <label>
+            Local password
+            <input id="controller-password" type="password" maxlength="255" autocomplete="current-password" placeholder="Leave blank to keep the saved password" />
+          </label>
+          <label class="full">
+            Site
+            <input id="controller-site" maxlength="120" placeholder="Leave blank for the first site" />
+          </label>
+          <p id="controller-status" class="muted full">Not connected yet.</p>
+          <p id="controller-error" class="form-error full" hidden></p>
+          <div class="config-actions full">
+            <button type="button" class="btn ghost" id="controller-test-btn">Test connection</button>
+            <button type="submit" class="btn primary">Save controller</button>
+          </div>
+        </form>
       </section>
 
       <div id="config-panel-devices" hidden>
@@ -233,7 +267,7 @@
           <h2>Discover network devices</h2>
           <button type="button" class="icon-btn" id="close-discover-btn" aria-label="Close">×</button>
         </header>
-        <p class="muted">Choose the device types to import, then fetch matching devices from the local network.</p>
+        <p class="muted">Choose the device types to import. If the UniFi controller is connected, Fetch reads names and types from the controller.</p>
         <label class="reassign-field">
           Location
           <select id="discover-location" required></select>

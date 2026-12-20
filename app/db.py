@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     created_at TEXT NOT NULL,
     UNIQUE(kind, name)
 );
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 CATALOG_KINDS = ("location", "device_type", "device_type_group")
@@ -686,3 +691,72 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
                 )
         conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
         return True
+
+
+CONTROLLER_SETTING_KEYS = (
+    "unifi_url",
+    "unifi_api_key",
+    "unifi_username",
+    "unifi_password",
+    "unifi_site",
+)
+
+
+def get_setting(key: str, default: str = "") -> str:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?",
+            (key,),
+        ).fetchone()
+    return str(row["value"]) if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO app_settings (key, value)
+            VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
+        )
+
+
+def get_controller_settings() -> dict[str, str]:
+    return {
+        "url": get_setting("unifi_url", "https://192.168.1.1"),
+        "api_key": get_setting("unifi_api_key"),
+        "username": get_setting("unifi_username"),
+        "password": get_setting("unifi_password"),
+        "site": get_setting("unifi_site"),
+    }
+
+
+def public_controller_settings() -> dict[str, Any]:
+    settings = get_controller_settings()
+    return {
+        "url": settings["url"],
+        "username": settings["username"],
+        "site": settings["site"],
+        "has_api_key": bool(settings["api_key"]),
+        "has_password": bool(settings["password"]),
+        "configured": bool(settings["api_key"] or (settings["username"] and settings["password"])),
+    }
+
+
+def save_controller_settings(
+    url: str,
+    username: str = "",
+    site: str = "",
+    api_key: str | None = None,
+    password: str | None = None,
+) -> dict[str, Any]:
+    set_setting("unifi_url", url.strip() or "https://192.168.1.1")
+    set_setting("unifi_username", username.strip())
+    set_setting("unifi_site", site.strip())
+    if api_key is not None and api_key.strip():
+        set_setting("unifi_api_key", api_key.strip())
+    if password is not None and password:
+        set_setting("unifi_password", password)
+    return public_controller_settings()

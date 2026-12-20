@@ -21,6 +21,9 @@ from app.schemas import (
     CatalogResponse,
     CatalogWrite,
     CheckResult,
+    ControllerSettingsRead,
+    ControllerSettingsWrite,
+    ControllerTestResult,
     DiscoverRequest,
     DiscoverResult,
     HostRead,
@@ -29,6 +32,7 @@ from app.schemas import (
     TcpPingRequest,
     host_to_write_dict,
 )
+from app.unifi import UnifiError, client_from_settings
 
 CATALOG_KIND_MAP = {
     "locations": "location",
@@ -281,6 +285,37 @@ def _ensure_discover_catalogs(categories: list[str]) -> None:
             types.add(type_name)
 
 
+@app.get("/api/controller", response_model=ControllerSettingsRead)
+def get_controller() -> dict:
+    return db.public_controller_settings()
+
+
+@app.put("/api/controller", response_model=ControllerSettingsRead)
+def save_controller(payload: ControllerSettingsWrite) -> dict:
+    return db.save_controller_settings(
+        url=payload.url,
+        username=payload.username,
+        site=payload.site,
+        api_key=payload.api_key,
+        password=payload.password,
+    )
+
+
+@app.post("/api/controller/test", response_model=ControllerTestResult)
+def test_controller() -> dict:
+    settings = db.get_controller_settings()
+    client = client_from_settings(settings)
+    if not client.configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Save a UniFi API key or local username and password first",
+        )
+    try:
+        return client.test_connection()
+    except UnifiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/hosts/discover", response_model=DiscoverResult)
 def discover_hosts(payload: DiscoverRequest) -> dict:
     if payload.location not in db.catalog_names("location"):
@@ -293,7 +328,15 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         host["ip_or_hostname"]
         for host in db.list_hosts()
     }
-    found = discover_devices()
+    settings = db.get_controller_settings()
+    client = client_from_settings(settings)
+    if client.configured():
+        try:
+            found = client.list_inventory()
+        except UnifiError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        found = discover_devices()
     selected = set(payload.device_types)
     matched = [device for device in found if device["category"] in selected]
     added = []
@@ -309,7 +352,7 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                 "name": device["name"],
                 "location": payload.location,
                 "device_type": type_name,
-                "model": "",
+                "model": device.get("model") or "",
                 "ip_or_hostname": address,
                 "tags": ["discovered", device["category"]],
                 "connection_methods": [

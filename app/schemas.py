@@ -159,6 +159,36 @@ class DiscoverResult(BaseModel):
     skipped: list[str]
 
 
+class ControllerSettingsWrite(BaseModel):
+    url: str = Field(default="https://192.168.1.1", max_length=255)
+    username: str = Field(default="", max_length=120)
+    password: str = Field(default="", max_length=255)
+    api_key: str = Field(default="", max_length=255)
+    site: str = Field(default="", max_length=120)
+
+    @field_validator("url", "username", "site")
+    @classmethod
+    def strip_optional(cls, value: str) -> str:
+        return value.strip()
+
+
+class ControllerSettingsRead(BaseModel):
+    url: str
+    username: str
+    site: str
+    has_api_key: bool
+    has_password: bool
+    configured: bool
+
+
+class ControllerTestResult(BaseModel):
+    ok: bool
+    url: str
+    devices: int
+    clients: int
+    sample: list[dict[str, Any]]
+
+
 class TcpPingRequest(BaseModel):
     target: str | None = Field(default=None, max_length=500)
 
