@@ -15,6 +15,7 @@ ConnectionType = Literal[
     "rdp",
     "vnc",
     "smb",
+    "ping",
     "other",
 ]
 
@@ -91,6 +92,18 @@ class HostRead(HostWrite):
     last_check_detail: str | None = None
     created_at: str
     updated_at: str
+
+
+class TcpPingRequest(BaseModel):
+    target: str | None = Field(default=None, max_length=500)
+
+    @field_validator("target")
+    @classmethod
+    def strip_target(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class CheckResult(BaseModel):

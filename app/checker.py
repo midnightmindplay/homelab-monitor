@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 DEFAULT_PORTS = (22, 80, 443)
+TCP_PING_PORTS = (22, 80, 443, 8006, 3389, 445)
 TCP_TIMEOUT_SECONDS = 0.8
 PING_TIMEOUT_SECONDS = 2
 MAX_TCP_WORKERS = 8
@@ -62,6 +63,16 @@ def candidate_endpoints(host: dict[str, Any]) -> list[tuple[str, int]]:
         target = str(method.get("target") or "")
         method_type = str(method.get("type") or "").lower()
         hostname, port = _host_from_target(target)
+        if method_type == "ping":
+            ping_host = hostname or target or primary_host or primary
+            if port:
+                inferred_ports = True
+                add(ping_host, port)
+            elif ping_host:
+                inferred_ports = True
+                for ping_port in TCP_PING_PORTS:
+                    add(ping_host, ping_port)
+            continue
         chosen_port = port or TYPE_PORTS.get(method_type)
         if chosen_port:
             inferred_ports = True
@@ -103,6 +114,39 @@ def ping_check(hostname: str) -> tuple[bool, float | None, str]:
     if completed.returncode == 0:
         return True, round(latency_ms, 1), f"Ping {hostname} succeeded"
     return False, round(latency_ms, 1), f"Ping {hostname} failed"
+
+
+def tcp_ping(target: str) -> dict[str, Any]:
+    hostname, port = _host_from_target(target)
+    hostname = hostname or target.strip()
+    if not hostname:
+        return {
+            "status": "down",
+            "latency_ms": None,
+            "detail": "No address listed",
+        }
+
+    ports = (port,) if port else TCP_PING_PORTS
+    failures: list[str] = []
+    workers = min(MAX_TCP_WORKERS, len(ports))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(tcp_check, hostname, item) for item in ports]
+        for future in as_completed(futures):
+            ok, latency_ms, detail = future.result()
+            tcp_detail = detail.replace("TCP ", "TCP ping ", 1)
+            if ok:
+                return {
+                    "status": "up",
+                    "latency_ms": latency_ms,
+                    "detail": tcp_detail,
+                }
+            failures.append(tcp_detail)
+
+    return {
+        "status": "down",
+        "latency_ms": None,
+        "detail": failures[0] if failures else f"TCP ping {hostname} failed",
+    }
 
 
 def check_host(host: dict[str, Any]) -> dict[str, Any]:

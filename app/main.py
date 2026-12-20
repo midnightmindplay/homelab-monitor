@@ -11,13 +11,20 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db
-from app.checker import check_host
-from app.schemas import CheckResult, HostRead, HostWrite, MetaResponse, host_to_write_dict
+from app.checker import check_host, tcp_ping
+from app.schemas import (
+    CheckResult,
+    HostRead,
+    HostWrite,
+    MetaResponse,
+    TcpPingRequest,
+    host_to_write_dict,
+)
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
 
-CONNECTION_TYPES = ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "other"]
+CONNECTION_TYPES = ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "ping", "other"]
 CHECK_ALL_WORKERS = 8
 
 
@@ -125,3 +132,26 @@ def check_one(host_id: int) -> CheckResult:
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
     return _run_check(host)
+
+
+@app.post("/api/hosts/{host_id}/tcp-ping", response_model=CheckResult)
+def tcp_ping_host(host_id: int, payload: TcpPingRequest | None = None) -> CheckResult:
+    host = db.get_host(host_id)
+    if host is None:
+        raise HTTPException(status_code=404, detail="Host not found")
+    target = (payload.target if payload else None) or host["ip_or_hostname"]
+    result = tcp_ping(target)
+    saved = db.save_check_result(
+        host["id"],
+        result["status"],
+        result["latency_ms"],
+        result["detail"],
+    )
+    assert saved is not None
+    return CheckResult(
+        host_id=saved["id"],
+        status=saved["last_status"],
+        latency_ms=saved["last_latency_ms"],
+        detail=saved["last_check_detail"] or result["detail"],
+        checked_at=saved["last_checked_at"],
+    )

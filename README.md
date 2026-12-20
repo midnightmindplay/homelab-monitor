@@ -22,7 +22,7 @@ Each host stores:
 | `tags` | List of strings |
 | `connection_methods` | List of `{type, target, label}` objects |
 
-`connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI.
+`connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, `ping`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI. A `ping` method runs a TCP ping against the listed address: if a port is included, that port is probed; otherwise common TCP ports are tried.
 
 The database also keeps the latest check result: `last_status`, `last_checked_at`, `last_latency_ms`, and `last_check_detail`.
 
@@ -53,7 +53,7 @@ The SQLite file is created automatically on first start.
 - **Add host** to create a machine with location, hardware type, tags, and connection methods.
 - Group the board by **location** or **hardware type**.
 - **Check** one host or **Check all** to refresh up/down status.
-- HTTP/HTTPS/Proxmox buttons open in a new tab. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
+- HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
 - Edit or delete a host from its card or the edit dialog. Changing a host address or connection methods clears the previous check result.
 
 ## API
@@ -64,5 +64,6 @@ The SQLite file is created automatically on first start.
 - `PUT /api/hosts/{id}` update a host
 - `DELETE /api/hosts/{id}` delete a host
 - `POST /api/hosts/{id}/check` check one host
+- `POST /api/hosts/{id}/tcp-ping` TCP ping a host, optionally with `{"target": "host:port"}`
 - `POST /api/hosts/check` check every host
 - `GET /api/meta` distinct locations, hardware types, tags, and connection types

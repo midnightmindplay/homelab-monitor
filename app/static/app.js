@@ -179,7 +179,7 @@ function fillDatalist(id, values) {
 function methodRow(method = { type: "ssh", target: "", label: "" }) {
   const types = state.meta.connection_types.length
     ? state.meta.connection_types
-    : ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "other"];
+    : ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "ping", "other"];
   const options = types
     .map(
       (type) =>
@@ -190,7 +190,7 @@ function methodRow(method = { type: "ssh", target: "", label: "" }) {
   row.className = "method-row";
   row.innerHTML = `
     <select class="method-type">${options}</select>
-    <input class="method-target" placeholder="target, e.g. 192.168.1.10 or https://pve:8006" value="${escapeHtml(method.target || "")}" />
+    <input class="method-target" placeholder="${method.type === "ping" ? "address, e.g. 192.168.1.10 or 192.168.1.10:22" : "target, e.g. 192.168.1.10 or https://pve:8006"}" value="${escapeHtml(method.target || "")}" />
     <input class="method-label" placeholder="label (optional)" value="${escapeHtml(method.label || "")}" />
     <button type="button" class="icon-btn" data-remove-method aria-label="Remove method">×</button>
   `;
@@ -278,6 +278,17 @@ board.addEventListener("click", async (event) => {
       showToast(`Copied ${method.label || method.type} target`);
     } else if (action === "connect") {
       const method = host.connection_methods[Number(button.dataset.index)];
+      if ((method.type || "").toLowerCase() === "ping") {
+        button.disabled = true;
+        const result = await api(`/api/hosts/${host.id}/tcp-ping`, {
+          method: "POST",
+          body: JSON.stringify({ target: method.target || host.ip_or_hostname }),
+        });
+        await refresh();
+        const latency = result.latency_ms == null ? "" : ` · ${Math.round(result.latency_ms)} ms`;
+        showToast(`TCP ping ${result.status}${latency}`);
+        return;
+      }
       const href = connectionHref(method);
       if (!href) return;
       if (isOpenable(href) && (href.startsWith("http://") || href.startsWith("https://"))) {
@@ -303,6 +314,21 @@ document.getElementById("add-method-btn").addEventListener("click", () => {
 methodsList.addEventListener("click", (event) => {
   if (event.target.matches("[data-remove-method]")) {
     event.target.closest(".method-row").remove();
+  }
+});
+methodsList.addEventListener("change", (event) => {
+  if (!event.target.matches(".method-type")) return;
+  const row = event.target.closest(".method-row");
+  const target = row.querySelector(".method-target");
+  const label = row.querySelector(".method-label");
+  if (event.target.value === "ping") {
+    target.placeholder = "address, e.g. 192.168.1.10 or 192.168.1.10:22";
+    if (!target.value.trim()) {
+      target.value = document.getElementById("field-ip").value.trim();
+    }
+    if (!label.value.trim()) {
+      label.value = "Ping";
+    }
   }
 });
 
