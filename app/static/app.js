@@ -12,6 +12,8 @@ const state = {
   expandedHosts: new Set(),
   expandedDeviceTypes: new Set(),
   collapsedConfigGroups: new Set(),
+  collapsedConfigLocations: new Set(),
+  collapsedConfigDeviceTypes: new Set(),
 };
 
 const board = document.getElementById("host-board");
@@ -614,6 +616,51 @@ function renderCatalogs() {
     .join("");
 }
 
+function renderConfigDevice(host) {
+  const methods = (host.connection_methods || [])
+    .map((method) => {
+      const label = method.label || method.type || "method";
+      return `<li>${escapeHtml(label)} · ${escapeHtml(method.target || "")}</li>`;
+    })
+    .join("");
+  const discovered = (host.device_type || "") === "Discovered";
+  return `
+    <div class="config-device${discovered ? " discovered-device" : ""}" draggable="true" data-sort-item data-sort-id="${host.id}">
+      <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+      <div class="config-device-body">
+        <div class="config-device-line">
+          <strong>${escapeHtml(host.name)}</strong>
+          <span>${escapeHtml(host.ip_or_hostname)}</span>
+          <span>${escapeHtml(host.device_type || "No device type")}</span>
+        </div>
+        ${methods ? `<ul class="config-method-list">${methods}</ul>` : `<p class="muted">No connection methods</p>`}
+      </div>
+      <div class="config-device-actions">
+        <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
+        <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
+      </div>
+    </div>
+  `;
+}
+
+function orderedConfigDeviceTypes(hosts) {
+  const grouped = new Map();
+  for (const host of hosts) {
+    const typeName = host.device_type || "Unassigned";
+    if (!grouped.has(typeName)) grouped.set(typeName, []);
+    grouped.get(typeName).push(host);
+  }
+  const catalogOrder = (state.catalogs.device_types || []).map((item) => item.name);
+  const names = [...grouped.keys()].sort((a, b) => {
+    if (a === "Discovered") return -1;
+    if (b === "Discovered") return 1;
+    const left = catalogOrder.indexOf(a);
+    const right = catalogOrder.indexOf(b);
+    return (left === -1 ? 999 : left) - (right === -1 ? 999 : right) || a.localeCompare(b);
+  });
+  return names.map((name) => [name, grouped.get(name)]);
+}
+
 function renderConfig() {
   renderCatalogs();
   fillCatalogDropdowns();
@@ -636,35 +683,35 @@ function renderConfig() {
       return (left === -1 ? 999 : left) - (right === -1 ? 999 : right);
     })
     .map(([location, hosts]) => {
-      const devices = hosts
-        .map((host) => {
-          const methods = (host.connection_methods || [])
-            .map((method) => {
-              const label = method.label || method.type || "method";
-              return `<li>${escapeHtml(label)} · ${escapeHtml(method.target || "")}</li>`;
-            })
-            .join("");
-          const discovered = (host.device_type || "") === "Discovered";
+      const locationCollapsed = state.collapsedConfigLocations.has(location);
+      const typeBlocks = orderedConfigDeviceTypes(hosts)
+        .map(([deviceType, typeHosts]) => {
+          const typeKey = `${location}::${deviceType}`;
+          const typeCollapsed = state.collapsedConfigDeviceTypes.has(typeKey);
+          const discovered = deviceType === "Discovered";
           return `
-            <div class="config-device${discovered ? " discovered-device" : ""}" draggable="true" data-sort-item data-sort-id="${host.id}">
-              <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-              <div class="config-device-body">
-                <div class="config-device-line">
-                  <strong>${escapeHtml(host.name)}</strong>
-                  <span>${escapeHtml(host.ip_or_hostname)}</span>
-                  <span>${escapeHtml(host.device_type || "No device type")}</span>
-                </div>
-                ${methods ? `<ul class="config-method-list">${methods}</ul>` : `<p class="muted">No connection methods</p>`}
+            <section class="config-type-group${typeCollapsed ? " collapsed" : ""}${discovered ? " discovered-type-group" : ""}">
+              <h5>
+                <button type="button" class="catalog-collapse" data-collapse-config-type="${escapeHtml(typeKey)}" aria-expanded="${typeCollapsed ? "false" : "true"}" aria-label="${typeCollapsed ? "Expand" : "Collapse"} ${escapeHtml(deviceType)}">${typeCollapsed ? "▸" : "▾"}</button>
+                ${escapeHtml(deviceType)} (${typeHosts.length})
+              </h5>
+              <div class="config-type-devices" data-sort-list="hosts" data-sort-location="${escapeHtml(location)}"${typeCollapsed ? " hidden" : ""}>
+                ${typeHosts.map(renderConfigDevice).join("")}
               </div>
-              <div class="config-device-actions">
-                <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
-                <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
-              </div>
-            </div>
+            </section>
           `;
         })
         .join("");
-      return `<section class="config-location-group" draggable="true" data-sort-item data-sort-id="${escapeHtml(location)}" data-sort-list="hosts" data-sort-location="${escapeHtml(location)}"><h4><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(location)}</h4>${devices}</section>`;
+      return `
+        <section class="config-location-group${locationCollapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${escapeHtml(location)}" data-sort-location="${escapeHtml(location)}">
+          <h4>
+            <button type="button" class="catalog-collapse" data-collapse-location="${escapeHtml(location)}" aria-expanded="${locationCollapsed ? "false" : "true"}" aria-label="${locationCollapsed ? "Expand" : "Collapse"} ${escapeHtml(location)}">${locationCollapsed ? "▸" : "▾"}</button>
+            <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+            ${escapeHtml(location)} (${hosts.length})
+          </h4>
+          <div class="config-location-devices"${locationCollapsed ? " hidden" : ""}>${typeBlocks}</div>
+        </section>
+      `;
     })
     .join("");
 }
@@ -940,11 +987,16 @@ async function persistSort(list) {
     throw new Error("Nothing to reorder");
   }
   if (kind === "hosts") {
+    const locationGroup = list.closest(".config-location-group");
+    const location = locationGroup?.dataset.sortLocation || list.dataset.sortLocation;
+    const ids = [...(locationGroup || list).querySelectorAll(".config-device[data-sort-id]")].map((item) =>
+      Number(item.dataset.sortId)
+    );
     await api("/api/hosts/reorder", {
       method: "PUT",
       body: JSON.stringify({
-        location: list.dataset.sortLocation,
-        ids: items.map((item) => Number(item.dataset.sortId)),
+        location,
+        ids,
       }),
     });
     return;
@@ -1068,6 +1120,22 @@ document.getElementById("view-config").addEventListener("dragend", async () => {
 });
 
 document.getElementById("view-config").addEventListener("click", (event) => {
+  const locationButton = event.target.closest("[data-collapse-location]");
+  if (locationButton) {
+    const location = locationButton.dataset.collapseLocation;
+    if (state.collapsedConfigLocations.has(location)) state.collapsedConfigLocations.delete(location);
+    else state.collapsedConfigLocations.add(location);
+    renderConfig();
+    return;
+  }
+  const typeButton = event.target.closest("[data-collapse-config-type]");
+  if (typeButton) {
+    const typeKey = typeButton.dataset.collapseConfigType;
+    if (state.collapsedConfigDeviceTypes.has(typeKey)) state.collapsedConfigDeviceTypes.delete(typeKey);
+    else state.collapsedConfigDeviceTypes.add(typeKey);
+    renderConfig();
+    return;
+  }
   const button = event.target.closest("[data-collapse-group]");
   if (!button) return;
   const group = button.dataset.collapseGroup;

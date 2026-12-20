@@ -339,7 +339,38 @@ select {
   font-weight: 700;
 }
 
-.config-location-group .config-device:first-of-type {
+.config-location-devices,
+.config-type-devices {
+  display: grid;
+  gap: 8px;
+}
+
+.config-type-group {
+  margin: 4px 0 8px 8px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--line);
+}
+
+.config-type-group h5 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.config-type-group.discovered-type-group h5 {
+  color: var(--danger);
+}
+
+.config-type-group.collapsed .config-type-devices,
+.config-location-group.collapsed .config-location-devices {
+  display: none;
+}
+
+.config-type-devices .config-device:first-of-type {
   border-top: 0;
   padding-top: 0;
 }
