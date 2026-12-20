@@ -157,12 +157,15 @@ function uptimeBar(host) {
 
 function setView(view) {
   state.view = view;
-  document.querySelectorAll(".menu-btn").forEach((button) => {
+  document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
   document.getElementById("view-dashboard").hidden = view !== "dashboard";
   document.getElementById("view-devices").hidden = view !== "devices";
   document.getElementById("view-config").hidden = view !== "config";
+  if (view === "config") {
+    setConfigView(state.configView);
+  }
   render();
 }
 

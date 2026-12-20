@@ -54,7 +54,7 @@ The SQLite file is created automatically on first start.
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
 - **Dashboard** shows a compact uptime bar for each device, with the device name and last checked time.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
-- **Config** has a submenu for **Locations**, **Device types**, **Hardware types**, and **Devices**.
+- **Config** has a submenu for **Locations**, **Device types**, **Hardware types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add catalog options first. The Add device form only allows those saved dropdown values.
 - Use **Devices** in Config to add more machines and edit or delete existing ones.
 - **Check all** refreshes up/down status and adds a new sample to each uptime bar.
