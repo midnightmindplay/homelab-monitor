@@ -274,9 +274,9 @@ def _port_category(ports: set[int]) -> str | None:
         return "iot"
     if 554 in ports or 1883 in ports:
         return "iot"
-    if 445 in ports or 22 in ports:
+    if 445 in ports:
         return "computer"
-    if ports & {80, 443, 8080, 8443} and not ports & {22, 445, 8006}:
+    if ports & {80, 443, 8080, 8443} and not ports & {445, 8006}:
         return "iot"
     return None
 
