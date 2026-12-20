@@ -605,9 +605,9 @@ h1 {
 
 .search input,
 .toolbar select,
-.form-grid input,
+.form-grid input:not([type="checkbox"]),
 .form-grid select,
-.catalog-panel input,
+.catalog-panel input:not([type="checkbox"]),
 .catalog-form input,
 .method-row input,
 .method-row select {
@@ -908,13 +908,38 @@ dialog::backdrop {
   padding: 10px 12px;
 }
 
+.discover-form {
+  display: grid;
+  gap: 14px;
+}
+
+.discover-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.discover-form-row label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.discover-form select {
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
 .discover-types {
   margin: 0;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  display: grid;
-  gap: 8px;
 }
 
 .discover-types legend {
@@ -923,12 +948,28 @@ dialog::backdrop {
   font-size: 0.85rem;
 }
 
+.discover-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
 .discover-types label,
 .discover-controller-option {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--text);
+  font-size: 0.95rem;
+}
+
+.discover-types input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
 }
 
 .discover-controller-option {
@@ -1089,7 +1130,9 @@ dialog::backdrop {
   .form-grid,
   .method-row,
   .catalog-form,
-  .catalog-form-grouped {
+  .catalog-form-grouped,
+  .discover-form-row,
+  .discover-type-grid {
     grid-template-columns: 1fr;
   }
 

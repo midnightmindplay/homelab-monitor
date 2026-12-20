@@ -150,27 +150,31 @@
           <h3>Discover</h3>
         </div>
         <p class="muted">Choose a source and the device types to import. Save API connections under Integrations first.</p>
-        <form id="discover-form" class="form-grid">
-          <label>
-            Location
-            <select id="discover-location" required></select>
-          </label>
-          <label>
-            Source
-            <select id="discover-source" required></select>
-          </label>
-          <fieldset class="discover-types full">
+        <form id="discover-form" class="discover-form">
+          <div class="discover-form-row">
+            <label>
+              Location
+              <select id="discover-location" required></select>
+            </label>
+            <label>
+              Source
+              <select id="discover-source" required></select>
+            </label>
+          </div>
+          <fieldset class="discover-types">
             <legend>Device types to import</legend>
-            <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
-            <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
-            <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
-            <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
-            <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
-            <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
-            <label><input type="checkbox" name="device_types" value="other" /> Other</label>
+            <div class="discover-type-grid">
+              <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
+              <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
+              <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
+              <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
+              <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
+              <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
+              <label><input type="checkbox" name="device_types" value="other" /> Other</label>
+            </div>
           </fieldset>
-          <p id="discover-error" class="form-error full" hidden></p>
-          <div class="config-actions full">
+          <p id="discover-error" class="form-error" hidden></p>
+          <div class="config-actions">
             <button type="submit" class="btn primary" id="confirm-discover-btn">Fetch</button>
           </div>
         </form>
