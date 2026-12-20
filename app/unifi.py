@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
-from app.discover import classify_device, local_ipv4_addresses
+from app.discover import classify_device, default_gateway, local_ipv4_addresses
 
 DEFAULT_CONTROLLER_URL = "https://192.168.1.1"
 REQUEST_TIMEOUT_SECONDS = 12
@@ -215,8 +217,9 @@ class UnifiClient:
         site_id = self._integration_site_id()
         devices = self._paged_integration(f"/proxy/network/integration/v1/sites/{site_id}/devices")
         clients = self._paged_integration(f"/proxy/network/integration/v1/sites/{site_id}/clients")
+        console_lan_ip = _console_lan_ip(self.url)
         return _merge_inventory(
-            [_from_integration_device(item) for item in devices],
+            [_from_integration_device(item, console_lan_ip) for item in devices],
             [_from_integration_client(item) for item in clients],
         )
 
@@ -244,8 +247,9 @@ class UnifiClient:
         site = self._classic_site()
         devices = self._classic_list(f"/proxy/network/api/s/{site}/stat/device")
         clients = self._classic_list(f"/proxy/network/api/s/{site}/stat/sta")
+        console_lan_ip = _console_lan_ip(self.url)
         return _merge_inventory(
-            [_from_classic_device(item) for item in devices],
+            [_from_classic_device(item, console_lan_ip) for item in devices],
             [_from_classic_client(item) for item in clients],
         )
 
@@ -296,15 +300,48 @@ def _address(value: Any) -> str:
     return str(value or "").strip()
 
 
-def _from_integration_device(item: dict[str, Any]) -> dict[str, Any] | None:
-    address = _address(item.get("ipAddress"))
+def _is_private_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_private
+    except ValueError:
+        return False
+
+
+def _console_lan_ip(controller_url: str) -> str | None:
+    host = urllib.parse.urlparse(controller_url).hostname or ""
+    if host and _is_private_ip(host):
+        return host
+    return default_gateway()
+
+
+def _lan_address(address: str, console_lan_ip: str | None) -> str:
+    if address and _is_private_ip(address):
+        return address
+    if console_lan_ip:
+        return console_lan_ip
+    return ""
+
+
+MAC_SUFFIX = re.compile(r"\s+[0-9a-f]{2}:[0-9a-f]{2}$", re.IGNORECASE)
+
+
+def _controller_name(value: Any, fallback: str) -> str:
+    name = MAC_SUFFIX.sub("", str(value or "").strip()).strip()
+    return name or fallback
+
+
+def _from_integration_device(
+    item: dict[str, Any],
+    console_lan_ip: str | None = None,
+) -> dict[str, Any] | None:
+    address = _lan_address(_address(item.get("ipAddress")), console_lan_ip)
     if not address:
         return None
     model = str(item.get("model") or "")
-    category = _feature_category(item.get("features")) or _model_category(model) or "other"
+    category = _model_category(model) or _feature_category(item.get("features")) or "other"
     return {
         "ip_or_hostname": address,
-        "name": str(item.get("name") or address),
+        "name": _controller_name(item.get("name"), address),
         "model": model,
         "mac": str(item.get("macAddress") or ""),
         "category": category,
@@ -312,8 +349,14 @@ def _from_integration_device(item: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _from_classic_device(item: dict[str, Any]) -> dict[str, Any] | None:
-    address = _address(item.get("ip") or item.get("lan_ip"))
+def _from_classic_device(
+    item: dict[str, Any],
+    console_lan_ip: str | None = None,
+) -> dict[str, Any] | None:
+    address = _lan_address(
+        _address(item.get("lan_ip") or item.get("ip")),
+        console_lan_ip,
+    )
     if not address:
         return None
     model = str(item.get("model") or "")
@@ -325,7 +368,7 @@ def _from_classic_device(item: dict[str, Any]) -> dict[str, Any] | None:
     )
     return {
         "ip_or_hostname": address,
-        "name": str(item.get("name") or item.get("hostname") or address),
+        "name": _controller_name(item.get("name") or item.get("hostname"), address),
         "model": model,
         "mac": str(item.get("mac") or ""),
         "category": category,
@@ -351,7 +394,7 @@ def _from_integration_client(item: dict[str, Any]) -> dict[str, Any] | None:
     address = _address(item.get("ipAddress"))
     if not address:
         return None
-    name = str(item.get("name") or address)
+    name = _controller_name(item.get("name"), address)
     return {
         "ip_or_hostname": address,
         "name": name,
@@ -366,7 +409,7 @@ def _from_classic_client(item: dict[str, Any]) -> dict[str, Any] | None:
     address = _address(item.get("ip") or item.get("last_ip"))
     if not address:
         return None
-    name = str(item.get("name") or item.get("hostname") or address)
+    name = _controller_name(item.get("name") or item.get("hostname"), address)
     return {
         "ip_or_hostname": address,
         "name": name,

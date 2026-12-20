@@ -324,10 +324,11 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
             detail=f"{payload.location} is not a configured location",
         )
     _ensure_discover_catalogs(payload.device_types)
-    existing = {
-        host["ip_or_hostname"]
+    hosts_by_address = {
+        host["ip_or_hostname"]: host
         for host in db.list_hosts()
     }
+    existing = set(hosts_by_address)
     if payload.use_controller:
         settings = db.get_controller_settings()
         client = client_from_settings(settings)
@@ -348,10 +349,28 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
     skipped = []
     for device in matched:
         address = device["ip_or_hostname"]
+        type_name, _group_name = CATEGORY_CATALOG[device["category"]]
         if address in existing:
+            current = hosts_by_address.get(address)
+            if (
+                payload.use_controller
+                and current is not None
+                and "discovered" in (current.get("tags") or [])
+            ):
+                db.update_host(
+                    current["id"],
+                    {
+                        "name": device["name"],
+                        "location": current["location"],
+                        "device_type": type_name,
+                        "model": device.get("model") or current.get("model") or "",
+                        "ip_or_hostname": current["ip_or_hostname"],
+                        "tags": ["discovered", device["category"]],
+                        "connection_methods": current["connection_methods"],
+                    },
+                )
             skipped.append(address)
             continue
-        type_name, _group_name = CATEGORY_CATALOG[device["category"]]
         created = db.create_host(
             {
                 "name": device["name"],
