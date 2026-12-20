@@ -137,7 +137,7 @@ select {
 
 .uptime-method-list {
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr) minmax(80px, 2fr) auto;
+  grid-template-columns: max-content max-content minmax(80px, 1fr) auto;
   column-gap: 0;
   row-gap: 4px;
   padding: 0 0 0 28px;
@@ -162,6 +162,7 @@ select {
 
 .uptime-method-meta span {
   justify-self: end;
+  margin-left: 3ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -658,7 +659,7 @@ dialog::backdrop {
   }
 
   .uptime-method-list {
-    grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr) minmax(60px, 1.5fr);
+    grid-template-columns: max-content max-content minmax(60px, 1.5fr);
     padding-left: 0;
   }
 
