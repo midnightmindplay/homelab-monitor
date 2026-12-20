@@ -115,12 +115,15 @@
           <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
         </div>
         <p>If your controller supports API integration pick your hardware vendor.</p>
-        <label class="discover-vendor-field">
-          Hardware vendor
-          <select id="discover-vendor">
-            <option value="">Select vendor…</option>
-          </select>
-        </label>
+        <div class="discover-vendor-row">
+          <label class="discover-vendor-field">
+            Hardware vendor
+            <select id="discover-vendor">
+              <option value="">Select vendor…</option>
+            </select>
+          </label>
+          <a id="vendor-docs-btn" class="btn ghost" href="#" target="_blank" rel="noopener noreferrer" hidden>How to connect your API</a>
+        </div>
         <form id="controller-form" class="form-grid" hidden>
           <p id="vendor-hint" class="muted full"></p>
           <div id="vendor-fields" class="full vendor-fields"></div>

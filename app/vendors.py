@@ -18,6 +18,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "aruba",
         "name": "Aruba Central",
+        "docs_url": "https://developer.arubanetworks.com/new-central/docs/getting-started-with-rest-apis",
         "hint": "Use the Central API Gateway base URL, Customer ID, and a Client ID / Client Secret from HPE GreenLake or Central API Gateway.",
         "fields": [
             {"key": "url", "label": "API base URL", "placeholder": "https://apigw-uswest4.central.arubanetworks.com", "full": True, "required": True},
@@ -29,6 +30,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "cambium",
         "name": "Cambium cnMaestro",
+        "docs_url": "https://docs.cloud.cambiumnetworks.com/api/5.2.0/index.html",
         "hint": "Create an API client in cnMaestro and enter the controller or cloud URL with the Client ID and Client Secret.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://cloud.cambiumnetworks.com", "full": True, "required": True},
@@ -39,6 +41,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "catalyst",
         "name": "Cisco Catalyst Center",
+        "docs_url": "https://developer.cisco.com/docs/catalyst-center/getting-started/",
         "hint": "Enter the Catalyst Center URL and a local API username and password.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://dnac.example.local", "full": True, "required": True},
@@ -49,6 +52,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "meraki",
         "name": "Cisco Meraki",
+        "docs_url": "https://developer.cisco.com/meraki/api-v1/getting-started/",
         "hint": "Create a Dashboard API key. Organization ID is optional when the key can see only one organization.",
         "fields": [
             {"key": "url", "label": "API base URL", "placeholder": "https://api.meraki.com/api/v1", "full": True, "required": True},
@@ -60,6 +64,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "extreme",
         "name": "ExtremeCloud IQ",
+        "docs_url": "https://developer.extremecloudiq.com/documentation/",
         "hint": "Use an ExtremeCloud IQ username and password, or paste an API token.",
         "fields": [
             {"key": "url", "label": "API base URL", "placeholder": "https://api.extremecloudiq.com", "full": True, "required": True},
@@ -71,6 +76,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "fortinet",
         "name": "Fortinet",
+        "docs_url": "https://docs.fortinet.com/document/fortigate/8.0.3/administration-guide/940602/using-apis",
         "hint": "Enter the FortiGate or FortiManager URL and a REST API token.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://192.168.1.99", "full": True, "required": True},
@@ -81,6 +87,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "mist",
         "name": "Juniper Mist",
+        "docs_url": "https://www.juniper.net/documentation/us/en/software/mist/automation-integration/topics/task/create-token-for-rest-api.html",
         "hint": "Create an API token and use the regional API host plus the organization ID from the Mist portal URL.",
         "fields": [
             {"key": "url", "label": "API base URL", "placeholder": "https://api.mist.com", "full": True, "required": True},
@@ -92,6 +99,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "mikrotik",
         "name": "MikroTik",
+        "docs_url": "https://manual.mikrotik.com/docs/developer-guides/rest-api/",
         "hint": "Enable the RouterOS REST API and enter the router URL with a read-only username and password.",
         "fields": [
             {"key": "url", "label": "Router URL", "placeholder": "https://192.168.88.1", "full": True, "required": True},
@@ -102,6 +110,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "ruckus",
         "name": "Ruckus",
+        "docs_url": "https://docs.ruckuswireless.com/smartzone/7.1.1/sz144-public-api-reference-guide-711.html",
         "hint": "Enter the SmartZone controller URL and a controller username and password.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://192.168.1.10:8443", "full": True, "required": True},
@@ -112,6 +121,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "omada",
         "name": "TP-Link Omada",
+        "docs_url": "https://support.omadanetworks.com/en/document/139218/",
         "hint": "Create an Open API client in Global View and enter the controller URL, Omada ID, Client ID, and Client Secret.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://192.168.1.20:8043", "full": True, "required": True},
@@ -124,6 +134,7 @@ VENDORS: list[dict[str, Any]] = [
     {
         "id": "ubiquiti",
         "name": "Ubiquiti UniFi",
+        "docs_url": "https://help.ui.com/hc/en-us/articles/30076656117655-Getting-Started-with-the-Official-UniFi-API",
         "hint": "Create an API key in UniFi Network under Settings → Control Plane → Integrations, or use a local admin username and password.",
         "fields": [
             {"key": "url", "label": "Controller URL", "placeholder": "https://192.168.1.1", "full": True, "required": True},
@@ -150,6 +161,7 @@ def vendor_catalog() -> list[dict[str, Any]]:
             "id": item["id"],
             "name": item["name"],
             "hint": item["hint"],
+            "docs_url": item["docs_url"],
             "fields": item["fields"],
         }
         for item in sorted(VENDORS, key=lambda entry: entry["name"].lower())

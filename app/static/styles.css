@@ -863,11 +863,25 @@ dialog::backdrop {
   font-size: 0.95rem;
 }
 
+.discover-vendor-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .discover-vendor-field {
   display: grid;
   gap: 6px;
+  flex: 1 1 280px;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+#vendor-docs-btn {
+  text-decoration: none;
+  white-space: nowrap;
 }
 
 .discover-vendor-field select,

@@ -539,14 +539,23 @@ function renderVendorFields(vendor, fields = {}) {
   const form = document.getElementById("controller-form");
   const hint = document.getElementById("vendor-hint");
   const container = document.getElementById("vendor-fields");
+  const docs = document.getElementById("vendor-docs-btn");
   if (!vendor) {
     form.hidden = true;
     container.innerHTML = "";
     hint.textContent = "";
+    docs.hidden = true;
+    docs.removeAttribute("href");
     return;
   }
   form.hidden = false;
   hint.textContent = vendor.hint || "";
+  docs.hidden = !vendor.docs_url;
+  if (vendor.docs_url) {
+    docs.href = vendor.docs_url;
+  } else {
+    docs.removeAttribute("href");
+  }
   container.innerHTML = vendor.fields
     .map((field) => {
       const secret = Boolean(field.secret);
