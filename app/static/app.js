@@ -11,6 +11,7 @@ const state = {
   devicesView: "summary",
   expandedHosts: new Set(),
   expandedDeviceTypes: new Set(),
+  collapsedConfigGroups: new Set(),
 };
 
 const board = document.getElementById("host-board");
@@ -535,15 +536,16 @@ function renderCatalogs() {
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group).push(item);
   }
-  const groupOrder = (state.catalogs.device_type_groups || []).map((item) => item.name);
+  const orderedGroups = (state.catalogs.device_type_groups || []).map((item) => item.name);
+  for (const group of grouped.keys()) {
+    if (!orderedGroups.includes(group)) orderedGroups.push(group);
+  }
   const groupIds = new Map((state.catalogs.device_type_groups || []).map((item) => [item.name, item.id]));
-  typeList.innerHTML = [...grouped.entries()]
-    .sort(([a], [b]) => {
-      const left = groupOrder.indexOf(a);
-      const right = groupOrder.indexOf(b);
-      return (left === -1 ? 999 : left) - (right === -1 ? 999 : right);
-    })
-    .map(([group, items]) => {
+  typeList.innerHTML = orderedGroups
+    .filter((group) => grouped.has(group))
+    .map((group) => {
+      const items = grouped.get(group) || [];
+      const collapsed = state.collapsedConfigGroups.has(group);
       const rows = items
         .map(
           (item) => `
@@ -567,7 +569,7 @@ function renderCatalogs() {
         )
         .join("");
       const groupId = groupIds.get(group) || "";
-      return `<section class="catalog-group" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)}</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}">${rows}</div></section>`;
+      return `<section class="catalog-group${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)}</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
     })
     .join("");
 }
@@ -951,6 +953,13 @@ async function persistSort(list) {
       group: list.dataset.sortGroup || "",
     }),
   });
+  if (kind === "device-type-groups") {
+    const groups = state.catalogs.device_type_groups || [];
+    state.catalogs.device_type_groups = ids
+      .map((id) => groups.find((item) => item.id === id))
+      .filter(Boolean);
+    renderCatalogs();
+  }
 }
 
 async function finishDrag() {
@@ -1012,6 +1021,15 @@ document.getElementById("view-config").addEventListener("drop", async (event) =>
 
 document.getElementById("view-config").addEventListener("dragend", async () => {
   await finishDrag();
+});
+
+document.getElementById("view-config").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-collapse-group]");
+  if (!button) return;
+  const group = button.dataset.collapseGroup;
+  if (state.collapsedConfigGroups.has(group)) state.collapsedConfigGroups.delete(group);
+  else state.collapsedConfigGroups.add(group);
+  renderCatalogs();
 });
 
 document.getElementById("view-config").addEventListener("change", async (event) => {
