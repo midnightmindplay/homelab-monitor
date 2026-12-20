@@ -513,7 +513,8 @@ function renderCatalogs() {
     list.innerHTML = items
       .map(
         (item) => `
-          <div class="catalog-item">
+          <div class="catalog-item" draggable="true" data-sort-item data-sort-id="${item.id}">
+            <span class="drag-handle" aria-hidden="true">⋮⋮</span>
             <span>${escapeHtml(item.name)}</span>
             <button type="button" class="btn danger ghost" data-catalog-delete="${escapeHtml(key)}" data-id="${item.id}">Delete</button>
           </div>
@@ -534,12 +535,19 @@ function renderCatalogs() {
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group).push(item);
   }
+  const groupOrder = (state.catalogs.device_type_groups || []).map((item) => item.name);
   typeList.innerHTML = [...grouped.entries()]
+    .sort(([a], [b]) => {
+      const left = groupOrder.indexOf(a);
+      const right = groupOrder.indexOf(b);
+      return (left === -1 ? 999 : left) - (right === -1 ? 999 : right);
+    })
     .map(([group, items]) => {
       const rows = items
         .map(
           (item) => `
-            <div class="catalog-item">
+            <div class="catalog-item" draggable="true" data-sort-item data-sort-id="${item.id}">
+              <span class="drag-handle" aria-hidden="true">⋮⋮</span>
               <span>${escapeHtml(item.name)}</span>
               <div class="config-device-actions">
                 <select data-device-type-group="${item.id}">
@@ -557,7 +565,7 @@ function renderCatalogs() {
           `
         )
         .join("");
-      return `<section class="catalog-group"><h4>${escapeHtml(group)}</h4>${rows}</section>`;
+      return `<section class="catalog-group" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4>${escapeHtml(group)}</h4>${rows}</section>`;
     })
     .join("");
 }
@@ -575,8 +583,14 @@ function renderConfig() {
     if (!groups.has(location)) groups.set(location, []);
     groups.get(location).push(host);
   }
+  const locationOrder = (state.catalogs.locations || []).map((item) => item.name);
+  configDeviceList.dataset.sortList = "location-groups";
   configDeviceList.innerHTML = [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => {
+      const left = locationOrder.indexOf(a);
+      const right = locationOrder.indexOf(b);
+      return (left === -1 ? 999 : left) - (right === -1 ? 999 : right);
+    })
     .map(([location, hosts]) => {
       const devices = hosts
         .map((host) => {
@@ -587,7 +601,8 @@ function renderConfig() {
             })
             .join("");
           return `
-            <div class="config-device">
+            <div class="config-device" draggable="true" data-sort-item data-sort-id="${host.id}">
+              <span class="drag-handle" aria-hidden="true">⋮⋮</span>
               <div>
                 <div class="config-device-line">
                   <strong>${escapeHtml(host.name)}</strong>
@@ -604,7 +619,7 @@ function renderConfig() {
           `;
         })
         .join("");
-      return `<section class="config-location-group"><h4>${escapeHtml(location)}</h4>${devices}</section>`;
+      return `<section class="config-location-group" draggable="true" data-sort-item data-sort-id="${escapeHtml(location)}" data-sort-list="hosts" data-sort-location="${escapeHtml(location)}"><h4><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(location)}</h4>${devices}</section>`;
     })
     .join("");
 }
@@ -848,6 +863,97 @@ document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
     }
   });
 });
+let draggedSortItem = null;
+
+function sortListFor(item) {
+  return item.parentElement?.closest("[data-sort-list]") || item.parentElement;
+}
+
+function sortItemsIn(list) {
+  return [...list.children].filter((child) => child.matches("[data-sort-item]"));
+}
+
+async function persistSort(list) {
+  const kind = list.dataset.sortList;
+  const items = sortItemsIn(list);
+  if (!kind || items.length < 2) return;
+  if (kind === "hosts") {
+    await api("/api/hosts/reorder", {
+      method: "PUT",
+      body: JSON.stringify({
+        location: list.dataset.sortLocation,
+        ids: items.map((item) => Number(item.dataset.sortId)),
+      }),
+    });
+    return;
+  }
+  if (kind === "location-groups") {
+    const locations = state.catalogs.locations || [];
+    const ids = items.map((item) => {
+      const match = locations.find((entry) => entry.name === item.dataset.sortId);
+      return match ? match.id : null;
+    });
+    if (ids.some((id) => id == null) || ids.length !== locations.length) return;
+    await api("/api/catalogs/locations/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
+    });
+    return;
+  }
+  await api(`/api/catalogs/${kind}/reorder`, {
+    method: "PUT",
+    body: JSON.stringify({
+      ids: items.map((item) => Number(item.dataset.sortId)),
+      group: list.dataset.sortGroup || "",
+    }),
+  });
+}
+
+document.getElementById("view-config").addEventListener("dragstart", (event) => {
+  const item = event.target.closest("[data-sort-item]");
+  if (!item || event.target.closest("button, select, input, a")) {
+    event.preventDefault();
+    return;
+  }
+  draggedSortItem = item;
+  item.classList.add("dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", item.dataset.sortId || "");
+});
+
+document.getElementById("view-config").addEventListener("dragover", (event) => {
+  if (!draggedSortItem) return;
+  const list = sortListFor(draggedSortItem);
+  const target = event.target.closest("[data-sort-item]");
+  if (!list || !target || target === draggedSortItem || sortListFor(target) !== list) return;
+  event.preventDefault();
+  const bounds = target.getBoundingClientRect();
+  const before = event.clientY < bounds.top + bounds.height / 2;
+  list.insertBefore(draggedSortItem, before ? target : target.nextSibling);
+});
+
+document.getElementById("view-config").addEventListener("drop", async (event) => {
+  if (!draggedSortItem) return;
+  event.preventDefault();
+  const list = sortListFor(draggedSortItem);
+  draggedSortItem.classList.remove("dragging");
+  draggedSortItem = null;
+  if (!list) return;
+  try {
+    await persistSort(list);
+    await refresh();
+    showToast("Order saved");
+  } catch (error) {
+    showToast(error.message);
+    await refresh();
+  }
+});
+
+document.getElementById("view-config").addEventListener("dragend", () => {
+  if (draggedSortItem) draggedSortItem.classList.remove("dragging");
+  draggedSortItem = null;
+});
+
 document.getElementById("view-config").addEventListener("change", async (event) => {
   const select = event.target.closest("select[data-device-type-group]");
   if (!select) return;

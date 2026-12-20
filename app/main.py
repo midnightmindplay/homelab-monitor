@@ -18,8 +18,10 @@ from app.discover import CATEGORY_CATALOG, discover_devices
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
+    CatalogReorder,
     CatalogResponse,
     CatalogWrite,
+    HostReorder,
     CheckResult,
     ControllerSettingsRead,
     ControllerSettingsWrite,
@@ -221,6 +223,17 @@ def create_catalog_option(catalog_key: str, payload: CatalogWrite) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.put("/api/catalogs/{catalog_key}/reorder", response_model=list[CatalogOption])
+def reorder_catalog_options(catalog_key: str, payload: CatalogReorder) -> list[dict]:
+    kind = CATALOG_KIND_MAP.get(catalog_key)
+    if kind is None:
+        raise HTTPException(status_code=404, detail="Unknown catalog")
+    try:
+        return db.reorder_catalog(kind, payload.ids, payload.group)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.put("/api/catalogs/device-types/{option_id}", response_model=CatalogOption)
 def update_device_type(option_id: int, payload: CatalogGroupUpdate) -> dict:
     try:
@@ -407,6 +420,14 @@ def check_all() -> list[CheckResult]:
     workers = min(CHECK_ALL_WORKERS, len(hosts))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(_run_check, hosts))
+
+
+@app.put("/api/hosts/reorder", response_model=list[HostRead])
+def reorder_hosts(payload: HostReorder) -> list[dict]:
+    try:
+        return db.reorder_hosts(payload.ids, payload.location)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/hosts/{host_id}", response_model=HostRead)

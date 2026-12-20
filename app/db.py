@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     last_checked_at TEXT,
     last_latency_ms REAL,
     last_check_detail TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
     group_name TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE(kind, name)
 );
@@ -190,6 +192,88 @@ def _seed_device_type_groups(conn: sqlite3.Connection) -> None:
             )
 
 
+def _backfill_sort_orders(conn: sqlite3.Connection) -> None:
+    for kind in ("location", "device_type_group"):
+        rows = conn.execute(
+            """
+            SELECT id, sort_order FROM catalog_options
+            WHERE kind = ?
+            ORDER BY sort_order ASC, name COLLATE NOCASE
+            """,
+            (kind,),
+        ).fetchall()
+        if rows and all(int(row["sort_order"] or 0) == 0 for row in rows):
+            for index, row in enumerate(rows, start=1):
+                conn.execute(
+                    "UPDATE catalog_options SET sort_order = ? WHERE id = ?",
+                    (index, row["id"]),
+                )
+    groups = conn.execute(
+        "SELECT DISTINCT group_name FROM catalog_options WHERE kind = 'device_type'"
+    ).fetchall()
+    for group in groups:
+        rows = conn.execute(
+            """
+            SELECT id, sort_order FROM catalog_options
+            WHERE kind = 'device_type' AND group_name = ?
+            ORDER BY sort_order ASC, name COLLATE NOCASE
+            """,
+            (group["group_name"],),
+        ).fetchall()
+        if rows and all(int(row["sort_order"] or 0) == 0 for row in rows):
+            for index, row in enumerate(rows, start=1):
+                conn.execute(
+                    "UPDATE catalog_options SET sort_order = ? WHERE id = ?",
+                    (index, row["id"]),
+                )
+    locations = conn.execute("SELECT DISTINCT location FROM hosts").fetchall()
+    for location in locations:
+        rows = conn.execute(
+            """
+            SELECT id, sort_order FROM hosts
+            WHERE location = ?
+            ORDER BY sort_order ASC, name COLLATE NOCASE
+            """,
+            (location["location"],),
+        ).fetchall()
+        if rows and all(int(row["sort_order"] or 0) == 0 for row in rows):
+            for index, row in enumerate(rows, start=1):
+                conn.execute(
+                    "UPDATE hosts SET sort_order = ? WHERE id = ?",
+                    (index, row["id"]),
+                )
+
+
+def _next_catalog_sort(conn: sqlite3.Connection, kind: str, group_name: str = "") -> int:
+    if kind == "device_type":
+        row = conn.execute(
+            """
+            SELECT COALESCE(MAX(sort_order), 0) AS max_sort
+            FROM catalog_options
+            WHERE kind = ? AND group_name = ?
+            """,
+            (kind, group_name),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT COALESCE(MAX(sort_order), 0) AS max_sort
+            FROM catalog_options
+            WHERE kind = ?
+            """,
+            (kind,),
+        ).fetchone()
+    return int(row["max_sort"] or 0) + 1
+
+
+def _next_host_sort(conn: sqlite3.Connection, location: str) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM hosts WHERE location = ?",
+        (location,),
+    ).fetchone()
+    return int(row["max_sort"] or 0) + 1
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
@@ -198,7 +282,10 @@ def init_db() -> None:
         _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "poll_interval_seconds", "INTEGER NOT NULL DEFAULT 60")
         _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "hosts", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
+        _backfill_sort_orders(conn)
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_check_history_host_method_checked
@@ -357,7 +444,15 @@ def _attach_history(conn: sqlite3.Connection, host: dict[str, Any]) -> dict[str,
 def list_hosts() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM hosts ORDER BY location COLLATE NOCASE, name COLLATE NOCASE"
+            """
+            SELECT hosts.* FROM hosts
+            LEFT JOIN catalog_options
+              ON catalog_options.kind = 'location'
+             AND catalog_options.name = hosts.location
+            ORDER BY COALESCE(catalog_options.sort_order, 9999) ASC,
+                     hosts.sort_order ASC,
+                     hosts.name COLLATE NOCASE
+            """
         ).fetchall()
         return [_attach_history(conn, row_to_host(row)) for row in rows]
 
@@ -371,22 +466,24 @@ def get_host(host_id: int) -> dict[str, Any] | None:
 def create_host(payload: dict[str, Any]) -> dict[str, Any]:
     now = utc_now()
     with connect() as conn:
+        location = payload.get("location") or ""
         cursor = conn.execute(
             """
             INSERT INTO hosts (
                 name, location, device_type, model, ip_or_hostname, tags,
-                connection_methods, poll_interval_seconds, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                connection_methods, poll_interval_seconds, sort_order, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["name"],
-                payload.get("location") or "",
+                location,
                 payload.get("device_type") or "",
                 payload.get("model") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
                 json.dumps(_normalize_methods(payload.get("connection_methods") or [])),
                 60,
+                _next_host_sort(conn, location),
                 now,
                 now,
             ),
@@ -554,10 +651,10 @@ def list_catalog(kind: str) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, kind, name, group_name, created_at
+            SELECT id, kind, name, group_name, sort_order, created_at
             FROM catalog_options
             WHERE kind = ?
-            ORDER BY group_name COLLATE NOCASE, name COLLATE NOCASE
+            ORDER BY sort_order ASC, name COLLATE NOCASE
             """,
             (kind,),
         ).fetchall()
@@ -576,6 +673,57 @@ def catalog_names(kind: str) -> set[str]:
     return {item["name"] for item in list_catalog(kind)}
 
 
+def reorder_catalog(kind: str, ids: list[int], group_name: str = "") -> list[dict[str, Any]]:
+    if not ids:
+        raise ValueError("Provide the new order")
+    if len(ids) != len(set(ids)):
+        raise ValueError("Order contains duplicate items")
+    with connect() as conn:
+        if kind == "device_type":
+            rows = conn.execute(
+                """
+                SELECT id FROM catalog_options
+                WHERE kind = ? AND group_name = ?
+                """,
+                (kind, group_name),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id FROM catalog_options WHERE kind = ?",
+                (kind,),
+            ).fetchall()
+        current_ids = {int(row["id"]) for row in rows}
+        if set(ids) != current_ids:
+            raise ValueError("Order must include every item in that category")
+        for index, option_id in enumerate(ids, start=1):
+            conn.execute(
+                "UPDATE catalog_options SET sort_order = ? WHERE id = ?",
+                (index, option_id),
+            )
+    return list_catalog(kind)
+
+
+def reorder_hosts(ids: list[int], location: str) -> list[dict[str, Any]]:
+    if not ids:
+        raise ValueError("Provide the new order")
+    if len(ids) != len(set(ids)):
+        raise ValueError("Order contains duplicate items")
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id FROM hosts WHERE location = ?",
+            (location,),
+        ).fetchall()
+        current_ids = {int(row["id"]) for row in rows}
+        if set(ids) != current_ids:
+            raise ValueError("Order must include every device in that location")
+        for index, host_id in enumerate(ids, start=1):
+            conn.execute(
+                "UPDATE hosts SET sort_order = ? WHERE id = ?",
+                (index, host_id),
+            )
+    return list_hosts()
+
+
 def add_catalog_option(kind: str, name: str, group_name: str = "") -> dict[str, Any]:
     existing = {item.lower() for item in catalog_names(kind)}
     if name.lower() in existing:
@@ -592,14 +740,14 @@ def add_catalog_option(kind: str, name: str, group_name: str = "") -> dict[str, 
     with connect() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO catalog_options (kind, name, group_name, created_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO catalog_options (kind, name, group_name, sort_order, created_at)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (kind, name, group_name, now),
+            (kind, name, group_name, _next_catalog_sort(conn, kind, group_name), now),
         )
         option_id = int(cursor.lastrowid)
         row = conn.execute(
-            "SELECT id, kind, name, group_name, created_at FROM catalog_options WHERE id = ?",
+            "SELECT id, kind, name, group_name, sort_order, created_at FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
     return dict(row)
@@ -617,11 +765,11 @@ def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] 
         if row is None:
             return None
         conn.execute(
-            "UPDATE catalog_options SET group_name = ? WHERE id = ?",
-            (group_name, option_id),
+            "UPDATE catalog_options SET group_name = ?, sort_order = ? WHERE id = ?",
+            (group_name, _next_catalog_sort(conn, "device_type", group_name), option_id),
         )
         updated = conn.execute(
-            "SELECT id, kind, name, group_name, created_at FROM catalog_options WHERE id = ?",
+            "SELECT id, kind, name, group_name, sort_order, created_at FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
     return dict(updated)

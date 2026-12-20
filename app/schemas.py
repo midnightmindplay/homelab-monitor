@@ -235,6 +235,16 @@ class CatalogWrite(BaseModel):
         return value
 
 
+class CatalogReorder(BaseModel):
+    ids: list[int] = Field(min_length=1)
+    group: str = Field(default="", max_length=120)
+
+
+class HostReorder(BaseModel):
+    ids: list[int] = Field(min_length=1)
+    location: str = Field(min_length=1, max_length=120)
+
+
 class CatalogGroupUpdate(BaseModel):
     group: str = Field(min_length=1, max_length=120)
 

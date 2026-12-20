@@ -380,6 +380,43 @@ select {
   border-top: 1px solid var(--line);
 }
 
+.catalog-item[draggable="true"],
+.config-device[draggable="true"],
+.config-location-group[draggable="true"] {
+  cursor: grab;
+}
+
+.catalog-item.dragging,
+.config-device.dragging,
+.config-location-group.dragging {
+  opacity: 0.55;
+}
+
+.drag-handle {
+  color: var(--muted);
+  letter-spacing: -0.2em;
+  font-size: 0.9rem;
+  user-select: none;
+}
+
+.catalog-item .drag-handle {
+  margin-right: 4px;
+}
+
+.catalog-item span:nth-child(2) {
+  flex: 1;
+}
+
+.config-device {
+  align-items: flex-start;
+}
+
+.config-location-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .catalog-item select {
   background: var(--bg-elev);
   color: var(--text);
