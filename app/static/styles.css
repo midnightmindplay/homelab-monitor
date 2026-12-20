@@ -408,6 +408,10 @@ select {
   margin-bottom: 16px;
 }
 
+.submenu-end {
+  margin-left: auto;
+}
+
 .catalog-form {
   display: grid;
   grid-template-columns: 1fr auto;

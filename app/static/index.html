@@ -80,8 +80,8 @@
       <nav class="submenu" aria-label="Config">
         <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
         <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
-        <button type="button" class="menu-btn" data-config-view="controller">Controller</button>
         <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
+        <button type="button" class="menu-btn submenu-end" data-config-view="controller">Discover</button>
       </nav>
 
       <section id="config-panel-locations" class="config-card catalog-panel">
@@ -110,6 +110,10 @@
       </section>
 
       <section id="config-panel-controller" class="config-card catalog-panel" hidden>
+        <div class="methods-header">
+          <h3>Discover</h3>
+          <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+        </div>
         <h3>UniFi controller</h3>
         <p class="muted">Connect to the local UniFi OS controller so Discover can read adopted devices and clients instead of guessing types. Create an API key in UniFi Network under Settings → Control Plane → Integrations, or use a local admin username and password.</p>
         <form id="controller-form" class="form-grid">
@@ -147,7 +151,6 @@
         <div class="methods-header">
           <h3>Devices</h3>
           <div class="toolbar-group">
-            <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
             <button type="button" class="btn primary" id="add-device-btn" aria-controls="config-form" aria-expanded="false">+ Add device</button>
           </div>
         </div>
