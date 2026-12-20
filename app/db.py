@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     location TEXT NOT NULL DEFAULT '',
+    device_type TEXT NOT NULL DEFAULT '',
     hardware_type TEXT NOT NULL DEFAULT '',
     ip_or_hostname TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '[]',
@@ -41,7 +42,17 @@ CREATE TABLE IF NOT EXISTS check_history (
 
 CREATE INDEX IF NOT EXISTS idx_check_history_host_checked
     ON check_history (host_id, checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS catalog_options (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(kind, name)
+);
 """
+
+CATALOG_KINDS = ("location", "device_type", "hardware_type")
 
 HISTORY_LIMIT = 40
 
@@ -50,10 +61,35 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in columns:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def _seed_catalog_from_hosts(conn: sqlite3.Connection) -> None:
+    now = utc_now()
+    rows = conn.execute("SELECT location, hardware_type FROM hosts").fetchall()
+    for row in rows:
+        for kind, value in (("location", row["location"]), ("hardware_type", row["hardware_type"])):
+            name = (value or "").strip()
+            if not name:
+                continue
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO catalog_options (kind, name, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (kind, name, now),
+            )
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
+        _seed_catalog_from_hosts(conn)
 
 
 @contextmanager
@@ -87,6 +123,7 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "location": row["location"],
+        "device_type": row["device_type"] if "device_type" in row.keys() else "",
         "hardware_type": row["hardware_type"],
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
@@ -159,13 +196,14 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
         cursor = conn.execute(
             """
             INSERT INTO hosts (
-                name, location, hardware_type, ip_or_hostname, tags,
+                name, location, device_type, hardware_type, ip_or_hostname, tags,
                 connection_methods, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["name"],
                 payload.get("location") or "",
+                payload.get("device_type") or "",
                 payload.get("hardware_type") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
@@ -194,6 +232,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
             UPDATE hosts SET
                 name = ?,
                 location = ?,
+                device_type = ?,
                 hardware_type = ?,
                 ip_or_hostname = ?,
                 tags = ?,
@@ -208,6 +247,7 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
             (
                 payload["name"],
                 payload.get("location") or "",
+                payload.get("device_type") or "",
                 payload.get("hardware_type") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
@@ -275,3 +315,73 @@ def save_check_result(
                 (host_id, *keep_ids),
             )
     return get_host(host_id)
+
+
+def list_catalog(kind: str) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, kind, name, created_at
+            FROM catalog_options
+            WHERE kind = ?
+            ORDER BY name COLLATE NOCASE
+            """,
+            (kind,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_catalogs() -> dict[str, list[dict[str, Any]]]:
+    return {
+        "locations": list_catalog("location"),
+        "device_types": list_catalog("device_type"),
+        "hardware_types": list_catalog("hardware_type"),
+    }
+
+
+def catalog_names(kind: str) -> set[str]:
+    return {item["name"] for item in list_catalog(kind)}
+
+
+def add_catalog_option(kind: str, name: str) -> dict[str, Any]:
+    existing = {item.lower() for item in catalog_names(kind)}
+    if name.lower() in existing:
+        raise ValueError("That option already exists")
+    now = utc_now()
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO catalog_options (kind, name, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (kind, name, now),
+        )
+        option_id = int(cursor.lastrowid)
+        row = conn.execute(
+            "SELECT id, kind, name, created_at FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+    return dict(row)
+
+
+def delete_catalog_option(kind: str, option_id: int) -> bool:
+    column = {
+        "location": "location",
+        "device_type": "device_type",
+        "hardware_type": "hardware_type",
+    }[kind]
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, name FROM catalog_options WHERE id = ? AND kind = ?",
+            (option_id, kind),
+        ).fetchone()
+        if row is None:
+            return False
+        in_use = conn.execute(
+            f"SELECT 1 FROM hosts WHERE {column} = ? LIMIT 1",
+            (row["name"],),
+        ).fetchone()
+        if in_use:
+            raise ValueError("That option is assigned to a device")
+        conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
+        return True

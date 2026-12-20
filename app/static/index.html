@@ -41,6 +41,7 @@
             Group by
             <select id="group-by">
               <option value="location">Location</option>
+              <option value="device_type">Device type</option>
               <option value="hardware_type">Hardware type</option>
               <option value="none">None</option>
             </select>
@@ -63,12 +64,48 @@
       <div class="view-toolbar">
         <div>
           <h2>Config</h2>
-          <p class="muted">Add devices and manage the inventory used by the dashboard.</p>
+          <p class="muted">Build location, device type, and hardware type options first, then add devices.</p>
         </div>
       </div>
 
+      <nav class="submenu" aria-label="Config">
+        <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
+        <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
+        <button type="button" class="menu-btn" data-config-view="hardware-types">Hardware types</button>
+        <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
+      </nav>
+
+      <section id="config-panel-locations" class="config-card catalog-panel">
+        <h3>Locations</h3>
+        <form class="catalog-form" data-catalog="locations">
+          <input name="name" maxlength="120" placeholder="Add a location, e.g. Casa" required />
+          <button type="submit" class="btn primary">Add location</button>
+        </form>
+        <div class="catalog-list" data-catalog-list="locations"></div>
+      </section>
+
+      <section id="config-panel-device-types" class="config-card catalog-panel" hidden>
+        <h3>Device types</h3>
+        <form class="catalog-form" data-catalog="device-types">
+          <input name="name" maxlength="80" placeholder="Add a device type, e.g. Server" required />
+          <button type="submit" class="btn primary">Add device type</button>
+        </form>
+        <div class="catalog-list" data-catalog-list="device-types"></div>
+      </section>
+
+      <section id="config-panel-hardware-types" class="config-card catalog-panel" hidden>
+        <h3>Hardware types</h3>
+        <form class="catalog-form" data-catalog="hardware-types">
+          <input name="name" maxlength="80" placeholder="Add a hardware type, e.g. Dell T20 Server" required />
+          <button type="submit" class="btn primary">Add hardware type</button>
+        </form>
+        <div class="catalog-list" data-catalog-list="hardware-types"></div>
+      </section>
+
+      <div id="config-panel-devices" hidden>
       <form id="config-form" class="config-card">
         <h3>Add device</h3>
+        <p class="muted" id="config-dropdown-hint">Location, device type, and hardware type must be created in Config before they can be selected.</p>
         <div class="form-grid">
           <label>
             Name
@@ -80,11 +117,15 @@
           </label>
           <label>
             Location
-            <input id="config-location" maxlength="120" list="location-options" />
+            <select id="config-location" required></select>
+          </label>
+          <label>
+            Device type
+            <select id="config-device-type" required></select>
           </label>
           <label>
             Hardware type
-            <input id="config-hardware" maxlength="80" list="hardware-options" />
+            <select id="config-hardware" required></select>
           </label>
           <label class="full">
             Tags
@@ -106,6 +147,7 @@
         <h3>Devices</h3>
         <div id="config-device-list" class="config-device-list"></div>
       </div>
+      </div>
     </section>
 
     <dialog id="host-dialog">
@@ -126,11 +168,15 @@
           </label>
           <label>
             Location
-            <input id="field-location" name="location" maxlength="120" list="location-options" />
+            <select id="field-location" name="location" required></select>
+          </label>
+          <label>
+            Device type
+            <select id="field-device-type" name="device_type" required></select>
           </label>
           <label>
             Hardware type
-            <input id="field-hardware" name="hardware_type" maxlength="80" list="hardware-options" />
+            <select id="field-hardware" name="hardware_type" required></select>
           </label>
           <label class="full">
             Tags
@@ -155,8 +201,6 @@
       </form>
     </dialog>
 
-    <datalist id="location-options"></datalist>
-    <datalist id="hardware-options"></datalist>
     <div id="toast" class="toast" hidden></div>
     <script src="/static/app.js"></script>
   </body>

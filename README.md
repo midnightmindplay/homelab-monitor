@@ -16,8 +16,9 @@ Each host stores:
 | Field | Description |
 | --- | --- |
 | `name` | Display name |
-| `location` | Site, rack, or room |
-| `hardware_type` | e.g. server, NAS, switch, VM |
+| `location` | Site, rack, or room from the Config catalog |
+| `device_type` | Device type from the Config catalog |
+| `hardware_type` | Hardware type from the Config catalog |
 | `ip_or_hostname` | Primary address |
 | `tags` | List of strings |
 | `connection_methods` | List of `{type, target, label}` objects |
@@ -53,7 +54,9 @@ The SQLite file is created automatically on first start.
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
 - **Dashboard** shows a compact uptime bar for each device, with the device name and last checked time.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
-- **Config** is where you add more devices and edit or delete existing ones.
+- **Config** has a submenu for **Locations**, **Device types**, **Hardware types**, and **Devices**.
+- Add catalog options first. The Add device form only allows those saved dropdown values.
+- Use **Devices** in Config to add more machines and edit or delete existing ones.
 - **Check all** refreshes up/down status and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
 - Changing a host address or connection methods clears the previous check result.
@@ -68,4 +71,7 @@ The SQLite file is created automatically on first start.
 - `POST /api/hosts/{id}/check` check one host
 - `POST /api/hosts/{id}/tcp-ping` TCP ping a host, optionally with `{"target": "host:port"}`
 - `POST /api/hosts/check` check every host
-- `GET /api/meta` distinct locations, hardware types, tags, and connection types
+- `GET /api/meta` configured locations, device types, hardware types, tags, and connection types
+- `GET /api/catalogs` list location, device type, and hardware type options
+- `POST /api/catalogs/{locations|device-types|hardware-types}` add a catalog option
+- `DELETE /api/catalogs/{kind}/{id}` delete an unused catalog option

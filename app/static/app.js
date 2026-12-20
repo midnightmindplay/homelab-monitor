@@ -1,10 +1,12 @@
 const state = {
   hosts: [],
-  meta: { locations: [], hardware_types: [], tags: [], connection_types: [] },
+  meta: { locations: [], device_types: [], hardware_types: [], tags: [], connection_types: [] },
+  catalogs: { locations: [], device_types: [], hardware_types: [] },
   groupBy: "location",
   statusFilter: "all",
   query: "",
   view: "dashboard",
+  configView: "locations",
 };
 
 const board = document.getElementById("host-board");
@@ -91,6 +93,7 @@ function filteredHosts() {
     const haystack = [
       host.name,
       host.location,
+      host.device_type,
       host.hardware_type,
       host.ip_or_hostname,
       ...(host.tags || []),
@@ -227,7 +230,7 @@ function renderDevices() {
                 </div>
                 <span class="status ${escapeHtml(host.last_status)}">${escapeHtml(formatChecked(host))}</span>
               </div>
-              <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.hardware_type || "Unknown hardware")}</p>
+              <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.hardware_type || "Unknown hardware")}</p>
               <div class="tags">${tags}</div>
               <div class="methods">${methods || '<span class="muted">No connection methods</span>'}</div>
               <p class="muted">${escapeHtml(host.last_check_detail || "")}</p>
@@ -246,7 +249,98 @@ function renderDevices() {
     .join("");
 }
 
+function catalogKeyToState(key) {
+  return {
+    locations: "locations",
+    "device-types": "device_types",
+    "hardware-types": "hardware_types",
+  }[key];
+}
+
+function fillSelect(id, values, selected = "") {
+  const select = document.getElementById(id);
+  const options = [`<option value="">Select…</option>`].concat(
+    values.map(
+      (value) =>
+        `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(value)}</option>`
+    )
+  );
+  select.innerHTML = options.join("");
+  select.disabled = values.length === 0;
+}
+
+function fillCatalogDropdowns(selected = {}) {
+  fillSelect(
+    "config-location",
+    state.meta.locations,
+    selected.location ?? document.getElementById("config-location").value
+  );
+  fillSelect(
+    "config-device-type",
+    state.meta.device_types,
+    selected.device_type ?? document.getElementById("config-device-type").value
+  );
+  fillSelect(
+    "config-hardware",
+    state.meta.hardware_types,
+    selected.hardware_type ?? document.getElementById("config-hardware").value
+  );
+  fillSelect(
+    "field-location",
+    state.meta.locations,
+    selected.location ?? document.getElementById("field-location").value
+  );
+  fillSelect(
+    "field-device-type",
+    state.meta.device_types,
+    selected.device_type ?? document.getElementById("field-device-type").value
+  );
+  fillSelect(
+    "field-hardware",
+    state.meta.hardware_types,
+    selected.hardware_type ?? document.getElementById("field-hardware").value
+  );
+}
+
+function setConfigView(view) {
+  state.configView = view;
+  document.querySelectorAll("[data-config-view]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.configView === view);
+  });
+  document.getElementById("config-panel-locations").hidden = view !== "locations";
+  document.getElementById("config-panel-device-types").hidden = view !== "device-types";
+  document.getElementById("config-panel-hardware-types").hidden = view !== "hardware-types";
+  document.getElementById("config-panel-devices").hidden = view !== "devices";
+}
+
+function renderCatalogs() {
+  const mapping = {
+    locations: state.catalogs.locations,
+    "device-types": state.catalogs.device_types,
+    "hardware-types": state.catalogs.hardware_types,
+  };
+  Object.entries(mapping).forEach(([key, items]) => {
+    const list = document.querySelector(`[data-catalog-list="${key}"]`);
+    if (!items.length) {
+      list.innerHTML = `<p class="muted">No options yet. Add the first one above.</p>`;
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (item) => `
+          <div class="catalog-item">
+            <span>${escapeHtml(item.name)}</span>
+            <button type="button" class="btn danger ghost" data-catalog-delete="${escapeHtml(key)}" data-id="${item.id}">Delete</button>
+          </div>
+        `
+      )
+      .join("");
+  });
+}
+
 function renderConfig() {
+  renderCatalogs();
+  fillCatalogDropdowns();
   if (!state.hosts.length) {
     configDeviceList.innerHTML = `<p class="muted">No devices saved yet.</p>`;
     return;
@@ -257,7 +351,7 @@ function renderConfig() {
         <div class="config-device">
           <div>
             <strong>${escapeHtml(host.name)}</strong>
-            <p class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")}</p>
+            <p class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}</p>
           </div>
           <div class="config-device-actions">
             <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
@@ -273,12 +367,6 @@ function render() {
   renderDashboard();
   renderDevices();
   renderConfig();
-}
-
-function fillDatalist(id, values) {
-  document.getElementById(id).innerHTML = values
-    .map((value) => `<option value="${escapeHtml(value)}"></option>`)
-    .join("");
 }
 
 function methodRow(method = { type: "ssh", target: "", label: "" }) {
@@ -340,6 +428,7 @@ function resetConfigForm() {
   document.getElementById("config-error").hidden = true;
   configMethodsList.innerHTML = "";
   configMethodsList.appendChild(methodRow({ type: "ping", target: "", label: "Ping" }));
+  fillCatalogDropdowns();
 }
 
 function openDialog(host = null) {
@@ -347,7 +436,13 @@ function openDialog(host = null) {
   document.getElementById("host-id").value = host ? host.id : "";
   document.getElementById("field-name").value = host?.name || "";
   document.getElementById("field-ip").value = host?.ip_or_hostname || "";
+  fillCatalogDropdowns({
+    location: host?.location || "",
+    device_type: host?.device_type || "",
+    hardware_type: host?.hardware_type || "",
+  });
   document.getElementById("field-location").value = host?.location || "";
+  document.getElementById("field-device-type").value = host?.device_type || "";
   document.getElementById("field-hardware").value = host?.hardware_type || "";
   document.getElementById("field-tags").value = (host?.tags || []).join(", ");
   document.getElementById("delete-host-btn").hidden = !host;
@@ -365,6 +460,7 @@ function readForm() {
     name: document.getElementById("field-name").value.trim(),
     ip_or_hostname: document.getElementById("field-ip").value.trim(),
     location: document.getElementById("field-location").value.trim(),
+    device_type: document.getElementById("field-device-type").value.trim(),
     hardware_type: document.getElementById("field-hardware").value.trim(),
     tags: document
       .getElementById("field-tags")
@@ -380,6 +476,7 @@ function readConfigForm() {
     name: document.getElementById("config-name").value.trim(),
     ip_or_hostname: document.getElementById("config-ip").value.trim(),
     location: document.getElementById("config-location").value.trim(),
+    device_type: document.getElementById("config-device-type").value.trim(),
     hardware_type: document.getElementById("config-hardware").value.trim(),
     tags: document
       .getElementById("config-tags")
@@ -391,11 +488,14 @@ function readConfigForm() {
 }
 
 async function refresh() {
-  const [hosts, meta] = await Promise.all([api("/api/hosts"), api("/api/meta")]);
+  const [hosts, meta, catalogs] = await Promise.all([
+    api("/api/hosts"),
+    api("/api/meta"),
+    api("/api/catalogs"),
+  ]);
   state.hosts = hosts;
   state.meta = meta;
-  fillDatalist("location-options", meta.locations);
-  fillDatalist("hardware-options", meta.hardware_types);
+  state.catalogs = catalogs;
   render();
 }
 
@@ -461,8 +561,43 @@ async function handleHostAction(event) {
 board.addEventListener("click", handleHostAction);
 configDeviceList.addEventListener("click", handleHostAction);
 
-document.querySelectorAll(".menu-btn").forEach((button) => {
+document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
   button.addEventListener("click", () => setView(button.dataset.view));
+});
+document.querySelectorAll("[data-config-view]").forEach((button) => {
+  button.addEventListener("click", () => setConfigView(button.dataset.configView));
+});
+document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
+  catalogForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const key = catalogForm.dataset.catalog;
+    const input = catalogForm.querySelector("input[name='name']");
+    try {
+      await api(`/api/catalogs/${key}`, {
+        method: "POST",
+        body: JSON.stringify({ name: input.value.trim() }),
+      });
+      catalogForm.reset();
+      await refresh();
+      showToast("Option saved");
+    } catch (error) {
+      showToast(error.message);
+    }
+  });
+});
+document.getElementById("view-config").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-catalog-delete]");
+  if (!button) return;
+  if (!window.confirm("Delete this option?")) return;
+  try {
+    await api(`/api/catalogs/${button.dataset.catalogDelete}/${button.dataset.id}`, {
+      method: "DELETE",
+    });
+    await refresh();
+    showToast("Option deleted");
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 
 document.getElementById("close-dialog-btn").addEventListener("click", () => dialog.close());
@@ -551,6 +686,7 @@ document.getElementById("delete-host-btn").addEventListener("click", async () =>
 });
 
 resetConfigForm();
+setConfigView("locations");
 setView("dashboard");
 refresh().catch((error) => {
   dashboardList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;

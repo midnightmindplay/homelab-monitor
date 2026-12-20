@@ -13,6 +13,9 @@ from fastapi.staticfiles import StaticFiles
 from app import db
 from app.checker import check_host, tcp_ping
 from app.schemas import (
+    CatalogOption,
+    CatalogResponse,
+    CatalogWrite,
     CheckResult,
     HostRead,
     HostWrite,
@@ -20,6 +23,12 @@ from app.schemas import (
     TcpPingRequest,
     host_to_write_dict,
 )
+
+CATALOG_KIND_MAP = {
+    "locations": "location",
+    "device-types": "device_type",
+    "hardware-types": "hardware_type",
+}
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
@@ -51,18 +60,64 @@ def health() -> dict[str, str]:
 @app.get("/api/meta", response_model=MetaResponse)
 def meta() -> MetaResponse:
     hosts = db.list_hosts()
-    locations = sorted({host["location"] for host in hosts if host["location"]}, key=str.lower)
-    hardware_types = sorted(
-        {host["hardware_type"] for host in hosts if host["hardware_type"]},
-        key=str.lower,
-    )
+    catalogs = db.list_catalogs()
     tags = sorted({tag for host in hosts for tag in host["tags"]}, key=str.lower)
     return MetaResponse(
-        locations=locations,
-        hardware_types=hardware_types,
+        locations=[item["name"] for item in catalogs["locations"]],
+        device_types=[item["name"] for item in catalogs["device_types"]],
+        hardware_types=[item["name"] for item in catalogs["hardware_types"]],
         tags=tags,
         connection_types=CONNECTION_TYPES,
     )
+
+
+def _validate_host_catalogs(payload: HostWrite) -> None:
+    checks = (
+        ("location", payload.location, "locations"),
+        ("device_type", payload.device_type, "device types"),
+        ("hardware_type", payload.hardware_type, "hardware types"),
+    )
+    for kind, value, label in checks:
+        if not value:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Select a {kind.replace('_', ' ')} from Config first",
+            )
+        if value not in db.catalog_names(kind):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{value} is not a configured {label[:-1] if label.endswith('s') else label}",
+            )
+
+
+@app.get("/api/catalogs", response_model=CatalogResponse)
+def get_catalogs() -> dict:
+    return db.list_catalogs()
+
+
+@app.post("/api/catalogs/{catalog_key}", response_model=CatalogOption, status_code=201)
+def create_catalog_option(catalog_key: str, payload: CatalogWrite) -> dict:
+    kind = CATALOG_KIND_MAP.get(catalog_key)
+    if kind is None:
+        raise HTTPException(status_code=404, detail="Unknown catalog")
+    try:
+        return db.add_catalog_option(kind, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/catalogs/{catalog_key}/{option_id}", status_code=204)
+def delete_catalog_option(catalog_key: str, option_id: int) -> Response:
+    kind = CATALOG_KIND_MAP.get(catalog_key)
+    if kind is None:
+        raise HTTPException(status_code=404, detail="Unknown catalog")
+    try:
+        deleted = db.delete_catalog_option(kind, option_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Option not found")
+    return Response(status_code=204)
 
 
 @app.get("/api/hosts", response_model=list[HostRead])
@@ -72,6 +127,7 @@ def list_hosts() -> list[dict]:
 
 @app.post("/api/hosts", response_model=HostRead, status_code=201)
 def create_host(payload: HostWrite) -> dict:
+    _validate_host_catalogs(payload)
     return db.create_host(host_to_write_dict(payload))
 
 
@@ -95,6 +151,7 @@ def get_host(host_id: int) -> dict:
 
 @app.put("/api/hosts/{host_id}", response_model=HostRead)
 def update_host(host_id: int, payload: HostWrite) -> dict:
+    _validate_host_catalogs(payload)
     host = db.update_host(host_id, host_to_write_dict(payload))
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")

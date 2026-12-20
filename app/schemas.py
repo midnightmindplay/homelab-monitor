@@ -53,12 +53,13 @@ class ConnectionMethod(BaseModel):
 class HostWrite(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     location: str = Field(default="", max_length=120)
+    device_type: str = Field(default="", max_length=80)
     hardware_type: str = Field(default="", max_length=80)
     ip_or_hostname: str = Field(min_length=1, max_length=255)
     tags: list[str] = Field(default_factory=list)
     connection_methods: list[ConnectionMethod] = Field(default_factory=list)
 
-    @field_validator("name", "location", "hardware_type", "ip_or_hostname")
+    @field_validator("name", "location", "device_type", "hardware_type", "ip_or_hostname")
     @classmethod
     def strip_fields(cls, value: str) -> str:
         return value.strip()
@@ -122,8 +123,34 @@ class CheckResult(BaseModel):
     checked_at: str | None = None
 
 
+class CatalogOption(BaseModel):
+    id: int
+    kind: str
+    name: str
+    created_at: str
+
+
+class CatalogWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("name is required")
+        return stripped
+
+
+class CatalogResponse(BaseModel):
+    locations: list[CatalogOption]
+    device_types: list[CatalogOption]
+    hardware_types: list[CatalogOption]
+
+
 class MetaResponse(BaseModel):
     locations: list[str]
+    device_types: list[str]
     hardware_types: list[str]
     tags: list[str]
     connection_types: list[str]
