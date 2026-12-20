@@ -879,18 +879,14 @@ function renderConfig() {
     .join("");
 }
 
-function discoveredHosts() {
-  return state.hosts.filter((host) => (host.tags || []).includes("discovered"));
-}
-
-function renderDiscoverDevice(host, note = "") {
+function renderDiscoverDevice(host) {
   return `
     <article class="discover-result-row">
       <div>
         <strong>${escapeHtml(host.name)}</strong>
         <div class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}</div>
       </div>
-      ${note ? `<span class="muted">${escapeHtml(note)}</span>` : ""}
+      <span class="muted">Added</span>
     </article>
   `;
 }
@@ -902,25 +898,21 @@ function renderDiscoverResults() {
     return;
   }
   const last = state.lastDiscover;
-  const discovered = discoveredHosts();
-  if (last) {
-    const added = last.added || [];
-    const skipped = last.skipped || [];
-    summary.textContent = `Last fetch found ${last.found} matching device${last.found === 1 ? "" : "s"}, added ${added.length}, and skipped ${skipped.length} already in inventory.`;
-  } else if (discovered.length) {
-    summary.textContent = `${discovered.length} discovered device${discovered.length === 1 ? "" : "s"} in inventory.`;
-  } else {
+  if (!last) {
     summary.textContent = "Fetch devices to list them here.";
-  }
-  if (!discovered.length && !(last && (last.added || []).length)) {
-    list.innerHTML = `<p class="muted">No discovered devices yet.</p>`;
+    list.innerHTML = "";
     return;
   }
-  const addedIds = new Set((last?.added || []).map((host) => host.id));
-  const rows = discovered.length ? discovered : last.added || [];
-  list.innerHTML = rows
-    .map((host) => renderDiscoverDevice(host, addedIds.has(host.id) ? "Added" : ""))
-    .join("");
+  const hostsById = new Map(state.hosts.map((host) => [host.id, host]));
+  const added = (last.added || [])
+    .map((host) => hostsById.get(host.id) || host)
+    .filter((host) => hostsById.has(host.id));
+  summary.textContent = added.length
+    ? `Added ${added.length} device${added.length === 1 ? "" : "s"} from the last fetch.`
+    : "The last fetch did not add any new devices.";
+  list.innerHTML = added.length
+    ? added.map((host) => renderDiscoverDevice(host)).join("")
+    : `<p class="muted">No new devices to list.</p>`;
 }
 
 function render() {
