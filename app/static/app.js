@@ -510,7 +510,7 @@ function render() {
   renderConfig();
 }
 
-function methodRow(method = { type: "ssh", target: "", label: "" }) {
+function methodRow(method = { type: "ssh", target: "", label: "", poll_interval_seconds: 60 }) {
   const types = state.meta.connection_types.length
     ? state.meta.connection_types
     : ["ssh", "https", "http", "proxmox", "rdp", "vnc", "smb", "ping", "other"];
@@ -526,6 +526,7 @@ function methodRow(method = { type: "ssh", target: "", label: "" }) {
     <select class="method-type">${options}</select>
     <input class="method-target" placeholder="${method.type === "ping" ? "address, e.g. 192.168.1.10 or 192.168.1.10:22" : "target, e.g. 192.168.1.10 or https://pve:8006"}" value="${escapeHtml(method.target || "")}" />
     <input class="method-label" placeholder="label (optional)" value="${escapeHtml(method.label || "")}" />
+    <input class="method-poll" type="number" min="1" max="86400" value="${escapeHtml(method.poll_interval_seconds || 60)}" title="time in seconds" placeholder="seconds" />
     <button type="button" class="icon-btn" data-remove-method aria-label="Remove method">×</button>
   `;
   return row;
@@ -560,6 +561,7 @@ function readMethods(list) {
       type: row.querySelector(".method-type").value,
       target: row.querySelector(".method-target").value.trim(),
       label: row.querySelector(".method-label").value.trim() || null,
+      poll_interval_seconds: Number(row.querySelector(".method-poll").value) || 60,
     }))
     .filter((method) => method.target);
 }
@@ -568,8 +570,7 @@ function resetConfigForm() {
   configForm.reset();
   document.getElementById("config-error").hidden = true;
   configMethodsList.innerHTML = "";
-  configMethodsList.appendChild(methodRow({ type: "ping", target: "", label: "Ping" }));
-  document.getElementById("config-poll-interval").value = "60";
+  configMethodsList.appendChild(methodRow({ type: "ping", target: "", label: "Ping", poll_interval_seconds: 60 }));
   fillCatalogDropdowns();
 }
 
@@ -585,7 +586,6 @@ function openDialog(host = null) {
   document.getElementById("field-location").value = host?.location || "";
   document.getElementById("field-device-type").value = host?.device_type || "";
   document.getElementById("field-model").value = host?.model || "";
-  document.getElementById("field-poll-interval").value = String(host?.poll_interval_seconds || 60);
   document.getElementById("field-tags").value = (host?.tags || []).join(", ");
   document.getElementById("delete-host-btn").hidden = !host;
   document.getElementById("form-error").hidden = true;
@@ -604,7 +604,6 @@ function readForm() {
     location: document.getElementById("field-location").value.trim(),
     device_type: document.getElementById("field-device-type").value.trim(),
     model: document.getElementById("field-model").value.trim(),
-    poll_interval_seconds: Number(document.getElementById("field-poll-interval").value),
     tags: document
       .getElementById("field-tags")
       .value.split(",")
@@ -621,7 +620,6 @@ function readConfigForm() {
     location: document.getElementById("config-location").value.trim(),
     device_type: document.getElementById("config-device-type").value.trim(),
     model: document.getElementById("config-model").value.trim(),
-    poll_interval_seconds: Number(document.getElementById("config-poll-interval").value),
     tags: document
       .getElementById("config-tags")
       .value.split(",")

@@ -21,8 +21,7 @@ Each host stores:
 | `model` | Free-text model name |
 | `ip_or_hostname` | Primary address |
 | `tags` | List of strings |
-| `connection_methods` | List of `{type, target, label}` objects |
-| `poll_interval_seconds` | How often to poll the device connection methods, in seconds |
+| `connection_methods` | List of `{type, target, label, poll_interval_seconds}` objects. Each method is polled on its own interval, in seconds |
 
 `connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, `ping`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI. A `ping` method runs a TCP ping against the listed address: if a port is included, that port is probed; otherwise common TCP ports are tried.
 
@@ -58,8 +57,8 @@ The SQLite file is created automatically on first start.
 - **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.
 - If you delete a location, device type, or group that is still in use, a popup asks you to reassign those devices or types to another saved option first.
-- Use **Devices** in Config to add more machines and edit or delete existing ones. Set **Polling time** in seconds; hover the field to see that unit.
-- The server polls each device’s connection methods on that interval. **Check all** still runs an immediate check and adds a new sample to each uptime bar.
+- Use **Devices** in Config to add more machines and edit or delete existing ones. Each connection method has its own **Polling time** in seconds; hover the field to see that unit.
+- The server polls each connection method on its own interval. **Check all** still runs an immediate check and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
 - Changing a host address or connection methods clears the previous check result.
 

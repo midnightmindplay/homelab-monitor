@@ -600,7 +600,7 @@ dialog::backdrop {
 
 .method-row {
   display: grid;
-  grid-template-columns: 140px 1fr 1fr auto;
+  grid-template-columns: 140px 1fr 1fr 90px auto;
   gap: 8px;
 }
 

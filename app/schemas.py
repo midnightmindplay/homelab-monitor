@@ -24,6 +24,7 @@ class ConnectionMethod(BaseModel):
     type: str = Field(min_length=1, max_length=40)
     target: str = Field(min_length=1, max_length=500)
     label: str | None = Field(default=None, max_length=80)
+    poll_interval_seconds: int = Field(default=60, ge=1, le=86400)
 
     @field_validator("target")
     @classmethod
@@ -58,7 +59,6 @@ class HostWrite(BaseModel):
     ip_or_hostname: str = Field(min_length=1, max_length=255)
     tags: list[str] = Field(default_factory=list)
     connection_methods: list[ConnectionMethod] = Field(default_factory=list)
-    poll_interval_seconds: int = Field(default=60, ge=1, le=86400)
 
     @field_validator("name", "location", "device_type", "model", "ip_or_hostname")
     @classmethod
@@ -97,6 +97,7 @@ class MethodCheckRead(BaseModel):
     type: str
     target: str
     label: str | None = None
+    poll_interval_seconds: int = 60
     last_status: str = "unknown"
     last_checked_at: str | None = None
     last_latency_ms: float | None = None

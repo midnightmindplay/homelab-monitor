@@ -52,33 +52,85 @@ def _parse_checked_at(value: str | None) -> datetime | None:
     return parsed
 
 
-def _host_due_for_poll(host: dict, now: datetime) -> bool:
-    interval = int(host.get("poll_interval_seconds") or 60)
-    last_checked = _parse_checked_at(host.get("last_checked_at"))
+def _method_due_for_poll(method_check: dict, now: datetime) -> bool:
+    interval = int(method_check.get("poll_interval_seconds") or 60)
+    last_checked = _parse_checked_at(method_check.get("last_checked_at"))
     if last_checked is None:
         return True
     return (now - last_checked).total_seconds() >= interval
 
 
+def _summary_from_methods(host: dict) -> tuple[str, float | None, str]:
+    checks = host.get("method_checks") or []
+    known = [item for item in checks if item.get("last_status") in {"up", "down"}]
+    if not known:
+        return "unknown", None, "No connection method checks yet"
+    up = [item for item in known if item.get("last_status") == "up"]
+    if up:
+        best = min(
+            up,
+            key=lambda item: item.get("last_latency_ms")
+            if item.get("last_latency_ms") is not None
+            else 10**9,
+        )
+        label = best.get("label") or best.get("type") or "method"
+        return "up", best.get("last_latency_ms"), f"{label} is up"
+    latest = known[-1]
+    label = latest.get("label") or latest.get("type") or "method"
+    return "down", latest.get("last_latency_ms"), f"{label} is down"
+
+
+def _run_method_check(host: dict, index: int) -> None:
+    methods = host.get("connection_methods") or []
+    if index < 0 or index >= len(methods):
+        return
+    method = methods[index]
+    checked = check_method(host, method)
+    method_key = db.method_history_key(index, method)
+    saved = db.save_method_check_result(
+        host["id"],
+        method_key,
+        checked["status"],
+        checked["latency_ms"],
+        checked["detail"],
+    )
+    if saved is None:
+        return
+    summary_status, summary_latency, summary_detail = _summary_from_methods(saved)
+    db.save_check_result(
+        saved["id"],
+        summary_status,
+        summary_latency,
+        summary_detail,
+    )
+
+
 async def poll_hosts() -> None:
-    in_flight: set[int] = set()
+    in_flight: set[tuple[int, str]] = set()
     while True:
         now = datetime.now(timezone.utc)
-        due = [
-            host
-            for host in db.list_hosts()
-            if host["id"] not in in_flight and _host_due_for_poll(host, now)
-        ]
-        for host in due:
-            in_flight.add(host["id"])
+        for host in db.list_hosts():
+            methods = host.get("connection_methods") or []
+            checks = host.get("method_checks") or []
+            for index, method in enumerate(methods):
+                method_key = db.method_history_key(index, method)
+                flight_key = (host["id"], method_key)
+                method_check = checks[index] if index < len(checks) else method
+                if flight_key in in_flight or not _method_due_for_poll(method_check, now):
+                    continue
+                in_flight.add(flight_key)
 
-            async def run_one(current: dict = host) -> None:
-                try:
-                    await asyncio.to_thread(_run_check, current)
-                finally:
-                    in_flight.discard(current["id"])
+                async def run_one(
+                    current: dict = host,
+                    method_index: int = index,
+                    key: tuple[int, str] = flight_key,
+                ) -> None:
+                    try:
+                        await asyncio.to_thread(_run_method_check, current, method_index)
+                    finally:
+                        in_flight.discard(key)
 
-            asyncio.create_task(run_one())
+                asyncio.create_task(run_one())
         await asyncio.sleep(1)
 
 

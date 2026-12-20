@@ -240,10 +240,10 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "model": row["model"] if "model" in row.keys() else "",
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
-        "connection_methods": _loads_list(row["connection_methods"]),
-        "poll_interval_seconds": int(row["poll_interval_seconds"])
-        if "poll_interval_seconds" in row.keys() and row["poll_interval_seconds"]
-        else 60,
+        "connection_methods": _normalize_methods(
+            _loads_list(row["connection_methods"]),
+            row["poll_interval_seconds"] if "poll_interval_seconds" in row.keys() else 60,
+        ),
         "last_status": row["last_status"],
         "last_checked_at": row["last_checked_at"],
         "last_latency_ms": row["last_latency_ms"],
@@ -253,6 +253,29 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "recent_checks": [],
         "method_checks": [],
     }
+
+
+def _normalize_poll_interval(value: Any, fallback: int = 60) -> int:
+    try:
+        interval = int(value)
+    except (TypeError, ValueError):
+        interval = fallback
+    return min(86400, max(1, interval or fallback))
+
+
+def _normalize_methods(methods: list[Any], fallback_interval: Any = 60) -> list[dict[str, Any]]:
+    fallback = _normalize_poll_interval(fallback_interval)
+    normalized = []
+    for method in methods:
+        if not isinstance(method, dict):
+            continue
+        item = dict(method)
+        item["poll_interval_seconds"] = _normalize_poll_interval(
+            item.get("poll_interval_seconds"),
+            fallback,
+        )
+        normalized.append(item)
+    return normalized
 
 
 def method_history_key(index: int, method: dict[str, Any]) -> str:
@@ -300,6 +323,7 @@ def _method_checks(conn: sqlite3.Connection, host: dict[str, Any]) -> list[dict[
                 "type": method.get("type") or "",
                 "target": method.get("target") or "",
                 "label": method.get("label"),
+                "poll_interval_seconds": _normalize_poll_interval(method.get("poll_interval_seconds")),
                 "last_status": latest.get("status") or "unknown",
                 "last_checked_at": latest.get("checked_at"),
                 "last_latency_ms": latest.get("latency_ms"),
@@ -356,8 +380,8 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
                 payload.get("model") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
-                json.dumps(payload.get("connection_methods") or []),
-                int(payload.get("poll_interval_seconds") or 60),
+                json.dumps(_normalize_methods(payload.get("connection_methods") or [])),
+                60,
                 now,
                 now,
             ),
@@ -374,7 +398,14 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
         return None
     now = utc_now()
     address_changed = existing["ip_or_hostname"] != payload["ip_or_hostname"]
-    methods_changed = existing["connection_methods"] != (payload.get("connection_methods") or [])
+    incoming_methods = _normalize_methods(payload.get("connection_methods") or [])
+    methods_changed = [
+        (item.get("type"), item.get("target"), item.get("label"))
+        for item in existing["connection_methods"]
+    ] != [
+        (item.get("type"), item.get("target"), item.get("label"))
+        for item in incoming_methods
+    ]
     reset_status = address_changed or methods_changed
     with connect() as conn:
         conn.execute(
@@ -402,8 +433,8 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
                 payload.get("model") or "",
                 payload["ip_or_hostname"],
                 json.dumps(payload.get("tags") or []),
-                json.dumps(payload.get("connection_methods") or []),
-                int(payload.get("poll_interval_seconds") or 60),
+                json.dumps(incoming_methods),
+                60,
                 reset_status,
                 reset_status,
                 reset_status,
@@ -491,6 +522,26 @@ def save_check_result(
                 ),
             )
             _prune_history(conn, host_id, method_key)
+    return get_host(host_id)
+
+
+def save_method_check_result(
+    host_id: int,
+    method_key: str,
+    status: str,
+    latency_ms: float | None,
+    detail: str,
+) -> dict[str, Any] | None:
+    now = utc_now()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO check_history (host_id, method_key, status, latency_ms, detail, checked_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (host_id, method_key, status, latency_ms, detail, now),
+        )
+        _prune_history(conn, host_id, method_key)
     return get_host(host_id)
 
 
