@@ -536,6 +536,7 @@ function renderCatalogs() {
     grouped.get(group).push(item);
   }
   const groupOrder = (state.catalogs.device_type_groups || []).map((item) => item.name);
+  const groupIds = new Map((state.catalogs.device_type_groups || []).map((item) => [item.name, item.id]));
   typeList.innerHTML = [...grouped.entries()]
     .sort(([a], [b]) => {
       const left = groupOrder.indexOf(a);
@@ -565,7 +566,8 @@ function renderCatalogs() {
           `
         )
         .join("");
-      return `<section class="catalog-group" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4>${escapeHtml(group)}</h4>${rows}</section>`;
+      const groupId = groupIds.get(group) || "";
+      return `<section class="catalog-group" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)}</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}">${rows}</div></section>`;
     })
     .join("");
 }
@@ -760,6 +762,11 @@ async function refresh() {
   state.meta = meta;
   state.catalogs = catalogs;
   state.controller = controller;
+  if (dragSession) {
+    renderDashboard();
+    renderDevices();
+    return;
+  }
   render();
 }
 
@@ -863,7 +870,7 @@ document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
     }
   });
 });
-let draggedSortItem = null;
+let dragSession = null;
 
 function sortListFor(item) {
   return item.parentElement?.closest("[data-sort-list]") || item.parentElement;
@@ -873,10 +880,22 @@ function sortItemsIn(list) {
   return [...list.children].filter((child) => child.matches("[data-sort-item]"));
 }
 
+function catalogIdsForGroupOrder(items) {
+  const groups = state.catalogs.device_type_groups || [];
+  return items.map((item) => {
+    const raw = item.dataset.sortId;
+    if (/^\d+$/.test(raw || "")) return Number(raw);
+    const match = groups.find((entry) => entry.name === raw);
+    return match ? match.id : null;
+  });
+}
+
 async function persistSort(list) {
   const kind = list.dataset.sortList;
   const items = sortItemsIn(list);
-  if (!kind || items.length < 2) return;
+  if (!kind || !items.length) {
+    throw new Error("Nothing to reorder");
+  }
   if (kind === "hosts") {
     await api("/api/hosts/reorder", {
       method: "PUT",
@@ -893,20 +912,62 @@ async function persistSort(list) {
       const match = locations.find((entry) => entry.name === item.dataset.sortId);
       return match ? match.id : null;
     });
-    if (ids.some((id) => id == null) || ids.length !== locations.length) return;
+    if (ids.some((id) => id == null)) {
+      throw new Error("Could not save the location order");
+    }
+    for (const location of locations) {
+      if (!ids.includes(location.id)) ids.push(location.id);
+    }
     await api("/api/catalogs/locations/reorder", {
       method: "PUT",
       body: JSON.stringify({ ids }),
     });
     return;
   }
+  const ids =
+    kind === "device-type-groups"
+      ? catalogIdsForGroupOrder(items)
+      : items.map((item) => Number(item.dataset.sortId));
+  if (ids.some((id) => !id)) {
+    throw new Error("Could not save the new order");
+  }
+  const expected =
+    kind === "device-types"
+      ? (state.catalogs.device_types || [])
+          .filter((item) => (item.group_name || "Ungrouped") === (list.dataset.sortGroup || ""))
+          .map((item) => item.id)
+      : kind === "device-type-groups"
+        ? (state.catalogs.device_type_groups || []).map((item) => item.id)
+        : kind === "locations"
+          ? (state.catalogs.locations || []).map((item) => item.id)
+          : ids;
+  for (const id of expected) {
+    if (!ids.includes(id)) ids.push(id);
+  }
   await api(`/api/catalogs/${kind}/reorder`, {
     method: "PUT",
     body: JSON.stringify({
-      ids: items.map((item) => Number(item.dataset.sortId)),
+      ids,
       group: list.dataset.sortGroup || "",
     }),
   });
+}
+
+async function finishDrag() {
+  if (!dragSession || dragSession.saving) return;
+  const session = dragSession;
+  session.saving = true;
+  session.item.classList.remove("dragging");
+  try {
+    await persistSort(session.list);
+    dragSession = null;
+    await refresh();
+    showToast("Order saved");
+  } catch (error) {
+    dragSession = null;
+    showToast(error.message);
+    await refresh();
+  }
 }
 
 document.getElementById("view-config").addEventListener("dragstart", (event) => {
@@ -915,43 +976,42 @@ document.getElementById("view-config").addEventListener("dragstart", (event) => 
     event.preventDefault();
     return;
   }
-  draggedSortItem = item;
+  const list = sortListFor(item);
+  if (!list) {
+    event.preventDefault();
+    return;
+  }
+  dragSession = { item, list, saving: false };
   item.classList.add("dragging");
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData("text/plain", item.dataset.sortId || "");
 });
 
 document.getElementById("view-config").addEventListener("dragover", (event) => {
-  if (!draggedSortItem) return;
-  const list = sortListFor(draggedSortItem);
-  const target = event.target.closest("[data-sort-item]");
-  if (!list || !target || target === draggedSortItem || sortListFor(target) !== list) return;
+  if (!dragSession) return;
+  if (event.target !== dragSession.list && !dragSession.list.contains(event.target)) return;
   event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  const target = sortItemsIn(dragSession.list).find(
+    (item) => item !== dragSession.item && (item === event.target || item.contains(event.target))
+  );
+  if (!target) {
+    dragSession.list.appendChild(dragSession.item);
+    return;
+  }
   const bounds = target.getBoundingClientRect();
   const before = event.clientY < bounds.top + bounds.height / 2;
-  list.insertBefore(draggedSortItem, before ? target : target.nextSibling);
+  dragSession.list.insertBefore(dragSession.item, before ? target : target.nextSibling);
 });
 
 document.getElementById("view-config").addEventListener("drop", async (event) => {
-  if (!draggedSortItem) return;
+  if (!dragSession) return;
   event.preventDefault();
-  const list = sortListFor(draggedSortItem);
-  draggedSortItem.classList.remove("dragging");
-  draggedSortItem = null;
-  if (!list) return;
-  try {
-    await persistSort(list);
-    await refresh();
-    showToast("Order saved");
-  } catch (error) {
-    showToast(error.message);
-    await refresh();
-  }
+  await finishDrag();
 });
 
-document.getElementById("view-config").addEventListener("dragend", () => {
-  if (draggedSortItem) draggedSortItem.classList.remove("dragging");
-  draggedSortItem = null;
+document.getElementById("view-config").addEventListener("dragend", async () => {
+  await finishDrag();
 });
 
 document.getElementById("view-config").addEventListener("change", async (event) => {
@@ -1345,5 +1405,6 @@ refresh().catch((error) => {
   dashboardList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
 });
 window.setInterval(() => {
+  if (dragSession) return;
   refresh().catch(() => {});
 }, 5000);

@@ -381,15 +381,28 @@ select {
 }
 
 .catalog-item[draggable="true"],
+.catalog-group[draggable="true"],
 .config-device[draggable="true"],
 .config-location-group[draggable="true"] {
   cursor: grab;
 }
 
 .catalog-item.dragging,
+.catalog-group.dragging,
 .config-device.dragging,
 .config-location-group.dragging {
   opacity: 0.55;
+}
+
+.catalog-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.catalog-group-items {
+  display: grid;
+  gap: 4px;
 }
 
 .drag-handle {
