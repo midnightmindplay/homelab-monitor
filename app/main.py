@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db
-from app.checker import check_host, check_method, tcp_ping
+from app.checker import check_method, tcp_ping
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
@@ -66,6 +66,11 @@ def _summary_from_methods(host: dict) -> tuple[str, float | None, str]:
     if not known:
         return "unknown", None, "No connection method checks yet"
     up = [item for item in known if item.get("last_status") == "up"]
+    down = [item for item in known if item.get("last_status") == "down"]
+    if up and down:
+        failed = down[0]
+        label = failed.get("label") or failed.get("type") or "method"
+        return "degraded", up[0].get("last_latency_ms"), f"{label} is down"
     if up:
         best = min(
             up,
@@ -309,21 +314,37 @@ def _method_results(host: dict) -> list[dict]:
     return results
 
 
+def _summary_from_method_results(host: dict, method_results: list[dict]) -> tuple[str, float | None, str]:
+    checks = []
+    methods = host.get("connection_methods") or []
+    for method, result in zip(methods, method_results):
+        checks.append(
+            {
+                "type": method.get("type"),
+                "label": method.get("label"),
+                "last_status": result["status"],
+                "last_latency_ms": result["latency_ms"],
+            }
+        )
+    return _summary_from_methods({"method_checks": checks})
+
+
 def _run_check(host: dict) -> CheckResult:
-    result = check_host(host)
+    method_results = _method_results(host)
+    summary_status, summary_latency, summary_detail = _summary_from_method_results(host, method_results)
     saved = db.save_check_result(
         host["id"],
-        result["status"],
-        result["latency_ms"],
-        result["detail"],
-        _method_results(host),
+        summary_status,
+        summary_latency,
+        summary_detail,
+        method_results,
     )
     assert saved is not None
     return CheckResult(
         host_id=saved["id"],
         status=saved["last_status"],
         latency_ms=saved["last_latency_ms"],
-        detail=saved["last_check_detail"] or result["detail"],
+        detail=saved["last_check_detail"] or summary_detail,
         checked_at=saved["last_checked_at"],
     )
 
@@ -344,11 +365,12 @@ def tcp_ping_host(host_id: int, payload: TcpPingRequest | None = None) -> CheckR
     target = (payload.target if payload else None) or host["ip_or_hostname"]
     result = tcp_ping(target)
     method_results = _method_results(host)
+    summary_status, summary_latency, summary_detail = _summary_from_method_results(host, method_results)
     saved = db.save_check_result(
         host["id"],
-        result["status"],
-        result["latency_ms"],
-        result["detail"],
+        summary_status,
+        summary_latency,
+        summary_detail,
         method_results,
     )
     assert saved is not None

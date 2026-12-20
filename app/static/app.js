@@ -211,8 +211,9 @@ function renderDashboard() {
     return;
   }
   const up = state.hosts.filter((host) => host.last_status === "up").length;
+  const degraded = state.hosts.filter((host) => host.last_status === "degraded").length;
   const down = state.hosts.filter((host) => host.last_status === "down").length;
-  summary.textContent = `${state.hosts.length} devices · ${up} up · ${down} down`;
+  summary.textContent = `${state.hosts.length} devices · ${up} up · ${degraded} warning · ${down} down`;
   dashboardList.innerHTML = state.hosts
     .map((host) => {
       const percent = uptimePercent(host.recent_checks || []);
@@ -229,7 +230,7 @@ function renderDashboard() {
               const methodPercentLabel = methodPercent == null ? "n/a" : `${methodPercent}%`;
               const label = methodLabel(method);
               return `
-                <div class="uptime-method-row">
+                <div class="uptime-method-row ${escapeHtml(method.last_status || "unknown")}">
                   <div class="uptime-method-meta">
                     <strong>${escapeHtml(label)}</strong>
                     <span class="muted">${escapeHtml(methodPercentLabel)}</span>
@@ -251,7 +252,7 @@ function renderDashboard() {
         ? ""
         : `<div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>`;
       return `
-        <article class="uptime-card${expanded ? " expanded" : ""}">
+        <article class="uptime-card ${escapeHtml(host.last_status || "unknown")}${expanded ? " expanded" : ""}">
           <div class="uptime-row${expanded ? " expanded" : ""}">
             <div class="uptime-name">
               <div class="uptime-name-row">
@@ -486,21 +487,43 @@ function renderConfig() {
     configDeviceList.innerHTML = `<p class="muted">No devices saved yet.</p>`;
     return;
   }
-  configDeviceList.innerHTML = state.hosts
-    .map(
-      (host) => `
-        <div class="config-device">
-          <div>
-            <strong>${escapeHtml(host.name)}</strong>
-            <p class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}</p>
-          </div>
-          <div class="config-device-actions">
-            <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
-            <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
-          </div>
-        </div>
-      `
-    )
+  const groups = new Map();
+  for (const host of state.hosts) {
+    const location = host.location || "Unassigned";
+    if (!groups.has(location)) groups.set(location, []);
+    groups.get(location).push(host);
+  }
+  configDeviceList.innerHTML = [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([location, hosts]) => {
+      const devices = hosts
+        .map((host) => {
+          const methods = (host.connection_methods || [])
+            .map((method) => {
+              const label = method.label || method.type || "method";
+              return `<li>${escapeHtml(label)} · ${escapeHtml(method.type || "")} · ${escapeHtml(method.target || "")}</li>`;
+            })
+            .join("");
+          return `
+            <div class="config-device">
+              <div>
+                <div class="config-device-line">
+                  <strong>${escapeHtml(host.name)}</strong>
+                  <span>${escapeHtml(host.ip_or_hostname)}</span>
+                  <span>${escapeHtml(host.device_type || "No device type")}</span>
+                </div>
+                ${methods ? `<ul class="config-method-list">${methods}</ul>` : `<p class="muted">No connection methods</p>`}
+              </div>
+              <div class="config-device-actions">
+                <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
+                <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+      return `<section class="config-location-group"><h4>${escapeHtml(location)}</h4>${devices}</section>`;
+    })
     .join("");
 }
 

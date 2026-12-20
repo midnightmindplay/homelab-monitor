@@ -118,6 +118,18 @@ select {
   gap: 8px;
 }
 
+.uptime-card.degraded {
+  border-color: var(--warn);
+}
+
+.uptime-card.down {
+  border-color: var(--danger);
+}
+
+.uptime-method-row.down strong {
+  color: var(--danger);
+}
+
 .uptime-row,
 .uptime-method-row {
   display: grid;
@@ -224,6 +236,10 @@ select {
   background: var(--accent-2);
 }
 
+.uptime-seg.degraded {
+  background: var(--warn);
+}
+
 .uptime-seg.down {
   background: var(--danger);
 }
@@ -255,19 +271,51 @@ select {
 
 .config-device-list {
   display: grid;
+  gap: 14px;
+}
+
+.config-location-group {
+  display: grid;
   gap: 8px;
+}
+
+.config-location-group h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .config-device {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  align-items: center;
-  padding: 10px 0;
+  align-items: flex-start;
+  padding: 10px 0 10px 16px;
   border-top: 1px solid var(--line);
 }
 
-.config-device:first-child {
+.config-device-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.config-device-line span {
+  font-weight: 400;
+}
+
+.config-method-list {
+  margin: 6px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+  display: grid;
+  gap: 2px;
+}
+
+.config-location-group .config-device:first-of-type {
   border-top: 0;
   padding-top: 0;
 }
@@ -484,6 +532,10 @@ h1 {
 
 .status.up::before {
   background: var(--accent-2);
+}
+
+.status.degraded::before {
+  background: var(--warn);
 }
 
 .status.down::before {

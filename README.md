@@ -23,7 +23,7 @@ Each host stores:
 | `tags` | List of strings |
 | `connection_methods` | List of `{type, target, label, poll_interval_seconds}` objects. Each method is polled on its own interval, in seconds |
 
-`connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, `ping`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI. A `ping` method runs a TCP ping against the listed address: if a port is included, that port is probed; otherwise common TCP ports are tried.
+`connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, `ping`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI. A `ping` method uses ICMP by default. If the target is an IP address with a port, that port is checked instead. A hostname uses ICMP only.
 
 The database also keeps the latest check result: `last_status`, `last_checked_at`, `last_latency_ms`, and `last_check_detail`. Check history is stored for the device summary and for each connection method.
 
@@ -52,14 +52,14 @@ The SQLite file is created automatically on first start.
 ## Using the UI
 
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
-- **Dashboard** shows a compact summary uptime bar for each device, with the device name, percent uptime, and last checked time. Expand a device to hide the summary and see each connection method label with its percent uptime three spaces after the longest method name.
+- **Dashboard** shows a compact summary uptime bar for each device, with the device name, percent uptime, and last checked time. If any connection method is down while another is up, the summary turns yellow. Expand a device to hide the summary and see each connection method; a down method is shown in red.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
 - **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.
 - If you delete a location, device type, or group that is still in use, a popup asks you to reassign those devices or types to another saved option first.
-- Use **Devices** in Config to add more machines and edit or delete existing ones. Each connection method has its own **Polling time** in seconds; hover the field to see that unit.
+- Use **Devices** in Config to add more machines and edit or delete existing ones. Saved devices are grouped by location, with the device name, address, and type on one line and connection methods nested underneath. Each connection method has its own **Polling time** in seconds; hover the field to see that unit.
 - The server polls each connection method on its own interval. **Check all** still runs an immediate check and adds a new sample to each uptime bar.
-- HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
+- HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** uses ICMP unless the target is an IP address with a port, and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
 - Changing a host address or connection methods clears the previous check result.
 
 ## API
