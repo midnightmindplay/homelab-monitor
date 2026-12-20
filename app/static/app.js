@@ -408,10 +408,6 @@ function fillCatalogDropdowns(selected = {}) {
     state.meta.locations,
     document.getElementById("discover-location").value
   );
-  fillDeviceTypeSelect(
-    "discover-device-type",
-    document.getElementById("discover-device-type").value
-  );
   const groupSelect = document.querySelector('.catalog-form[data-catalog="device-types"] select[name="group"]');
   if (groupSelect) {
     fillGroupSelect(groupSelect, groupSelect.value);
@@ -1022,6 +1018,9 @@ function closeDiscoverDialog() {
 document.getElementById("discover-devices-btn").addEventListener("click", () => {
   fillCatalogDropdowns();
   document.getElementById("discover-error").hidden = true;
+  discoverForm.querySelectorAll('input[name="device_types"]').forEach((input) => {
+    input.checked = false;
+  });
   discoverDialog.showModal();
 });
 document.getElementById("close-discover-btn").addEventListener("click", closeDiscoverDialog);
@@ -1031,17 +1030,24 @@ discoverForm.addEventListener("submit", async (event) => {
   const errorEl = document.getElementById("discover-error");
   const button = document.getElementById("confirm-discover-btn");
   const location = document.getElementById("discover-location").value.trim();
-  const deviceType = document.getElementById("discover-device-type").value.trim();
-  if (!location || !deviceType) {
+  const deviceTypes = [...discoverForm.querySelectorAll('input[name="device_types"]:checked')].map(
+    (input) => input.value
+  );
+  if (!location) {
     errorEl.hidden = false;
-    errorEl.textContent = "Select a location and device type first";
+    errorEl.textContent = "Select a location first";
+    return;
+  }
+  if (!deviceTypes.length) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select at least one device type to import";
     return;
   }
   button.disabled = true;
   try {
     const result = await api("/api/hosts/discover", {
       method: "POST",
-      body: JSON.stringify({ location, device_type: deviceType }),
+      body: JSON.stringify({ location, device_types: deviceTypes }),
     });
     closeDiscoverDialog();
     await refresh();

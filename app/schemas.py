@@ -117,17 +117,39 @@ class HostRead(HostWrite):
     updated_at: str
 
 
+DiscoverCategory = Literal[
+    "switch",
+    "access_point",
+    "firewall",
+    "computer",
+    "phone",
+    "iot",
+    "other",
+]
+
+
 class DiscoverRequest(BaseModel):
     location: str = Field(min_length=1, max_length=120)
-    device_type: str = Field(min_length=1, max_length=80)
+    device_types: list[DiscoverCategory] = Field(min_length=1)
 
-    @field_validator("location", "device_type")
+    @field_validator("location")
     @classmethod
-    def strip_fields(cls, value: str) -> str:
+    def strip_location(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
             raise ValueError("must not be empty")
         return stripped
+
+    @field_validator("device_types")
+    @classmethod
+    def unique_device_types(cls, value: list[DiscoverCategory]) -> list[DiscoverCategory]:
+        unique: list[DiscoverCategory] = []
+        for item in value:
+            if item not in unique:
+                unique.append(item)
+        if not unique:
+            raise ValueError("select at least one device type")
+        return unique
 
 
 class DiscoverResult(BaseModel):

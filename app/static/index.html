@@ -233,20 +233,26 @@
           <h2>Discover network devices</h2>
           <button type="button" class="icon-btn" id="close-discover-btn" aria-label="Close">×</button>
         </header>
-        <p class="muted">Scan the local network and add newly found devices under Config Devices.</p>
+        <p class="muted">Choose the device types to import, then fetch matching devices from the local network.</p>
         <label class="reassign-field">
           Location
           <select id="discover-location" required></select>
         </label>
-        <label class="reassign-field">
-          Device type
-          <select id="discover-device-type" required></select>
-        </label>
+        <fieldset class="discover-types">
+          <legend>Device types to import</legend>
+          <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
+          <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
+          <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
+          <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
+          <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
+          <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
+          <label><input type="checkbox" name="device_types" value="other" /> Other</label>
+        </fieldset>
         <p id="discover-error" class="form-error" hidden></p>
         <footer class="dialog-footer">
           <div class="dialog-footer-right">
             <button type="button" class="btn ghost" id="cancel-discover-btn">Cancel</button>
-            <button type="submit" class="btn primary" id="confirm-discover-btn">Scan and add</button>
+            <button type="submit" class="btn primary" id="confirm-discover-btn">Fetch</button>
           </div>
         </footer>
       </form>

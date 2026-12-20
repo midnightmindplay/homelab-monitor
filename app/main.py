@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.checker import check_method, tcp_ping
-from app.discover import discover_devices
+from app.discover import CATEGORY_CATALOG, discover_devices
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
@@ -268,36 +268,50 @@ def create_host(payload: HostWrite) -> dict:
     return db.create_host(host_to_write_dict(payload))
 
 
+def _ensure_discover_catalogs(categories: list[str]) -> None:
+    groups = db.catalog_names("device_type_group")
+    types = db.catalog_names("device_type")
+    for category in categories:
+        type_name, group_name = CATEGORY_CATALOG[category]
+        if group_name not in groups:
+            db.add_catalog_option("device_type_group", group_name)
+            groups.add(group_name)
+        if type_name not in types:
+            db.add_catalog_option("device_type", type_name, group_name)
+            types.add(type_name)
+
+
 @app.post("/api/hosts/discover", response_model=DiscoverResult)
 def discover_hosts(payload: DiscoverRequest) -> dict:
-    _validate_host_catalogs(
-        HostWrite(
-            name="discover",
-            location=payload.location,
-            device_type=payload.device_type,
-            ip_or_hostname="0.0.0.0",
+    if payload.location not in db.catalog_names("location"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{payload.location} is not a configured location",
         )
-    )
+    _ensure_discover_catalogs(payload.device_types)
     existing = {
         host["ip_or_hostname"]
         for host in db.list_hosts()
     }
     found = discover_devices()
+    selected = set(payload.device_types)
+    matched = [device for device in found if device["category"] in selected]
     added = []
     skipped = []
-    for device in found:
+    for device in matched:
         address = device["ip_or_hostname"]
         if address in existing:
             skipped.append(address)
             continue
+        type_name, _group_name = CATEGORY_CATALOG[device["category"]]
         created = db.create_host(
             {
                 "name": device["name"],
                 "location": payload.location,
-                "device_type": payload.device_type,
+                "device_type": type_name,
                 "model": "",
                 "ip_or_hostname": address,
-                "tags": ["discovered"],
+                "tags": ["discovered", device["category"]],
                 "connection_methods": [
                     {
                         "type": "ping",
@@ -311,8 +325,8 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         added.append(created)
         existing.add(address)
     return {
-        "scanned": len(found) + len(skipped),
-        "found": len(found),
+        "scanned": len(found),
+        "found": len(matched),
         "added": added,
         "skipped": skipped,
     }
