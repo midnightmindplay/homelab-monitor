@@ -520,6 +520,9 @@ function setConfigView(view) {
   document.getElementById("config-panel-device-types").hidden = view !== "device-types";
   document.getElementById("config-panel-controller").hidden = view !== "controller";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
+  if (view !== "devices") {
+    setAddDeviceFormVisible(false);
+  }
   if (view === "controller") {
     fillControllerForm();
   }
@@ -769,6 +772,12 @@ function readMethods(list) {
       poll_interval_seconds: Number(row.querySelector(".method-poll").value) || 60,
     }))
     .filter((method) => method.target);
+}
+
+function setAddDeviceFormVisible(visible) {
+  configForm.hidden = !visible;
+  const button = document.getElementById("add-device-btn");
+  if (button) button.setAttribute("aria-expanded", visible ? "true" : "false");
 }
 
 function resetConfigForm() {
@@ -1392,6 +1401,7 @@ configForm.addEventListener("submit", async (event) => {
   try {
     await api("/api/hosts", { method: "POST", body: JSON.stringify(readConfigForm()) });
     resetConfigForm();
+    setAddDeviceFormVisible(false);
     await refresh();
     showToast("Device saved");
   } catch (error) {
@@ -1452,6 +1462,22 @@ document.getElementById("controller-test-btn").addEventListener("click", async (
     errorEl.hidden = false;
     errorEl.textContent = error.message;
   }
+});
+
+document.getElementById("add-device-btn").addEventListener("click", () => {
+  const show = configForm.hidden;
+  if (show) {
+    resetConfigForm();
+    setAddDeviceFormVisible(true);
+    document.getElementById("config-name").focus();
+    return;
+  }
+  setAddDeviceFormVisible(false);
+});
+
+document.getElementById("cancel-add-device-btn").addEventListener("click", () => {
+  resetConfigForm();
+  setAddDeviceFormVisible(false);
 });
 
 document.getElementById("discover-devices-btn").addEventListener("click", () => {
@@ -1527,6 +1553,7 @@ document.getElementById("delete-host-btn").addEventListener("click", async () =>
 });
 
 resetConfigForm();
+setAddDeviceFormVisible(false);
 setConfigView("locations");
 setView("dashboard");
 refresh().catch((error) => {

@@ -143,51 +143,54 @@
       </section>
 
       <div id="config-panel-devices" hidden>
-      <form id="config-form" class="config-card">
-        <h3>Add device</h3>
-        <p class="muted" id="config-dropdown-hint">Location and device type must be created in Config before they can be selected. Model can be typed freely.</p>
-        <div class="form-grid">
-          <label>
-            Name
-            <input id="config-name" required maxlength="120" />
-          </label>
-          <label>
-            IP or hostname
-            <input id="config-ip" required maxlength="255" />
-          </label>
-          <label>
-            Location
-            <select id="config-location" required></select>
-          </label>
-          <label>
-            Device type
-            <select id="config-device-type" required></select>
-          </label>
-          <label>
-            Model
-            <input id="config-model" maxlength="120" placeholder="e.g. Dell T20" />
-          </label>
-          <label class="full">
-            Tags
-            <input id="config-tags" placeholder="comma separated, e.g. prod, nas" />
-          </label>
-        </div>
-        <div class="methods-header">
-          <h3>Connection methods</h3>
-          <button type="button" class="btn ghost" id="config-add-method-btn">Add method</button>
-        </div>
-        <div id="config-methods-list" class="methods-list"></div>
-        <p id="config-error" class="form-error" hidden></p>
-        <div class="config-actions">
-          <button type="submit" class="btn primary">Save device</button>
-        </div>
-      </form>
-
       <div class="config-card">
         <div class="methods-header">
           <h3>Devices</h3>
-          <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+          <div class="toolbar-group">
+            <button type="button" class="btn primary" id="discover-devices-btn">Discover network devices</button>
+            <button type="button" class="btn primary" id="add-device-btn" aria-controls="config-form" aria-expanded="false">+ Add device</button>
+          </div>
         </div>
+        <form id="config-form" class="config-add-form" hidden>
+          <h3>Add device</h3>
+          <p class="muted" id="config-dropdown-hint">Location and device type must be created in Config before they can be selected. Model can be typed freely.</p>
+          <div class="form-grid">
+            <label>
+              Name
+              <input id="config-name" required maxlength="120" />
+            </label>
+            <label>
+              IP or hostname
+              <input id="config-ip" required maxlength="255" />
+            </label>
+            <label>
+              Location
+              <select id="config-location" required></select>
+            </label>
+            <label>
+              Device type
+              <select id="config-device-type" required></select>
+            </label>
+            <label>
+              Model
+              <input id="config-model" maxlength="120" placeholder="e.g. Dell T20" />
+            </label>
+            <label class="full">
+              Tags
+              <input id="config-tags" placeholder="comma separated, e.g. prod, nas" />
+            </label>
+          </div>
+          <div class="methods-header">
+            <h3>Connection methods</h3>
+            <button type="button" class="btn ghost" id="config-add-method-btn">Add method</button>
+          </div>
+          <div id="config-methods-list" class="methods-list"></div>
+          <p id="config-error" class="form-error" hidden></p>
+          <div class="config-actions">
+            <button type="button" class="btn ghost" id="cancel-add-device-btn">Cancel</button>
+            <button type="submit" class="btn primary">Save device</button>
+          </div>
+        </form>
         <div id="config-device-list" class="config-device-list"></div>
       </div>
       </div>
