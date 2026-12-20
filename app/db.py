@@ -163,6 +163,23 @@ def _migrate_hardware_types_to_device_types(conn: sqlite3.Connection) -> None:
             )
 
 
+def _pin_discovered_group(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        """
+        SELECT id, name FROM catalog_options
+        WHERE kind = 'device_type_group'
+        ORDER BY sort_order ASC, name COLLATE NOCASE
+        """
+    ).fetchall()
+    discovered = [row for row in rows if row["name"] == "Discovered"]
+    others = [row for row in rows if row["name"] != "Discovered"]
+    for index, row in enumerate(discovered + others, start=1):
+        conn.execute(
+            "UPDATE catalog_options SET sort_order = ? WHERE id = ?",
+            (index, row["id"]),
+        )
+
+
 def _ensure_discovered_group(conn: sqlite3.Connection) -> None:
     now = utc_now()
     group = conn.execute(
@@ -184,6 +201,7 @@ def _ensure_discovered_group(conn: sqlite3.Connection) -> None:
             "UPDATE catalog_options SET group_name = 'Discovered' WHERE id = ?",
             (discovered_type["id"],),
         )
+    _pin_discovered_group(conn)
 
 
 def _seed_device_type_groups(conn: sqlite3.Connection) -> None:
@@ -719,6 +737,16 @@ def reorder_catalog(kind: str, ids: list[int], group_name: str = "") -> list[dic
         current_ids = {int(row["id"]) for row in rows}
         if set(ids) != current_ids:
             raise ValueError("Order must include every item in that category")
+        if kind == "device_type_group":
+            discovered = conn.execute(
+                """
+                SELECT id FROM catalog_options
+                WHERE kind = 'device_type_group' AND name = 'Discovered'
+                """
+            ).fetchone()
+            if discovered is not None:
+                discovered_id = int(discovered["id"])
+                ids = [discovered_id] + [option_id for option_id in ids if option_id != discovered_id]
         for index, option_id in enumerate(ids, start=1):
             conn.execute(
                 "UPDATE catalog_options SET sort_order = ? WHERE id = ?",

@@ -400,6 +400,14 @@ select {
   gap: 8px;
 }
 
+.catalog-group.pinned {
+  cursor: default;
+}
+
+.catalog-group.discovered-alert h4 {
+  color: var(--danger);
+}
+
 .catalog-group-items {
   display: grid;
   gap: 4px;
