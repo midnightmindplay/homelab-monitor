@@ -62,6 +62,142 @@ select {
 
 .topbar {
   margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.menu {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.menu-btn {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.menu-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06202c;
+  font-weight: 700;
+}
+
+.view-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.view-toolbar h2,
+.config-card h3 {
+  font-size: 1.05rem;
+}
+
+.uptime-list {
+  display: grid;
+  gap: 8px;
+}
+
+.uptime-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr auto;
+  gap: 12px;
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.uptime-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uptime-name strong,
+.uptime-checked {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uptime-bar {
+  display: flex;
+  gap: 2px;
+  height: 18px;
+  min-width: 0;
+}
+
+.uptime-seg {
+  flex: 1 1 0;
+  border-radius: 2px;
+  background: #31404e;
+}
+
+.uptime-seg.up {
+  background: var(--accent-2);
+}
+
+.uptime-seg.down {
+  background: var(--danger);
+}
+
+.uptime-seg.unknown {
+  background: #4a5968;
+}
+
+.uptime-checked {
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: right;
+}
+
+.config-card {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.config-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.config-device-list {
+  display: grid;
+  gap: 8px;
+}
+
+.config-device {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.config-device:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.config-device-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .eyebrow {
@@ -344,9 +480,24 @@ dialog::backdrop {
 
   .topbar,
   .toolbar,
-  .dialog-footer {
+  .dialog-footer,
+  .view-toolbar,
+  .config-device {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .uptime-row {
+    grid-template-columns: 1fr;
+  }
+
+  .uptime-checked {
+    text-align: left;
+  }
+
+  .menu,
+  .menu-btn {
+    width: 100%;
   }
 
   .topbar-actions,

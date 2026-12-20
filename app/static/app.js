@@ -4,13 +4,19 @@ const state = {
   groupBy: "location",
   statusFilter: "all",
   query: "",
+  view: "dashboard",
 };
 
 const board = document.getElementById("host-board");
+const dashboardList = document.getElementById("dashboard-list");
+const configDeviceList = document.getElementById("config-device-list");
 const dialog = document.getElementById("host-dialog");
 const form = document.getElementById("host-form");
 const methodsList = document.getElementById("methods-list");
+const configForm = document.getElementById("config-form");
+const configMethodsList = document.getElementById("config-methods-list");
 const toastEl = document.getElementById("toast");
+const BAR_SEGMENTS = 24;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -115,10 +121,80 @@ function formatChecked(host) {
   return `${host.last_status}${latency}`;
 }
 
-function render() {
+function formatLastChecked(value) {
+  if (!value) return "Never checked";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
+function uptimePercent(host) {
+  const checks = host.recent_checks || [];
+  if (!checks.length) return null;
+  const up = checks.filter((item) => item.status === "up").length;
+  return Math.round((up / checks.length) * 100);
+}
+
+function uptimeBar(host) {
+  const checks = [...(host.recent_checks || [])];
+  while (checks.length < BAR_SEGMENTS) {
+    checks.unshift({ status: "unknown" });
+  }
+  return checks
+    .slice(-BAR_SEGMENTS)
+    .map((item) => {
+      const status = item.status || "unknown";
+      const title = item.checked_at
+        ? `${status} · ${formatLastChecked(item.checked_at)}`
+        : "No sample yet";
+      return `<span class="uptime-seg ${escapeHtml(status)}" title="${escapeHtml(title)}"></span>`;
+    })
+    .join("");
+}
+
+function setView(view) {
+  state.view = view;
+  document.querySelectorAll(".menu-btn").forEach((button) => {
+    button.classList.toggle("active", button.dataset.view === view);
+  });
+  document.getElementById("view-dashboard").hidden = view !== "dashboard";
+  document.getElementById("view-devices").hidden = view !== "devices";
+  document.getElementById("view-config").hidden = view !== "config";
+  render();
+}
+
+function renderDashboard() {
+  const summary = document.getElementById("dashboard-summary");
+  if (!state.hosts.length) {
+    summary.textContent = "No devices yet. Add some in Config.";
+    dashboardList.innerHTML = `<div class="empty">No devices to show. Open Config to add the first one.</div>`;
+    return;
+  }
+  const up = state.hosts.filter((host) => host.last_status === "up").length;
+  const down = state.hosts.filter((host) => host.last_status === "down").length;
+  summary.textContent = `${state.hosts.length} devices · ${up} up · ${down} down`;
+  dashboardList.innerHTML = state.hosts
+    .map((host) => {
+      const percent = uptimePercent(host);
+      const percentLabel = percent == null ? "n/a" : `${percent}%`;
+      return `
+        <article class="uptime-row">
+          <div class="uptime-name">
+            <strong>${escapeHtml(host.name)}</strong>
+            <span class="muted">${escapeHtml(percentLabel)} recent uptime</span>
+          </div>
+          <div class="uptime-bar" aria-label="${escapeHtml(host.name)} uptime history">${uptimeBar(host)}</div>
+          <div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderDevices() {
   const hosts = filteredHosts();
   if (!state.hosts.length) {
-    board.innerHTML = `<div class="empty">No hosts yet. Add your first machine to start organizing connections.</div>`;
+    board.innerHTML = `<div class="empty">No hosts yet. Add devices from Config.</div>`;
     return;
   }
   if (!hosts.length) {
@@ -170,6 +246,35 @@ function render() {
     .join("");
 }
 
+function renderConfig() {
+  if (!state.hosts.length) {
+    configDeviceList.innerHTML = `<p class="muted">No devices saved yet.</p>`;
+    return;
+  }
+  configDeviceList.innerHTML = state.hosts
+    .map(
+      (host) => `
+        <div class="config-device">
+          <div>
+            <strong>${escapeHtml(host.name)}</strong>
+            <p class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")}</p>
+          </div>
+          <div class="config-device-actions">
+            <button type="button" class="btn" data-action="edit" data-id="${host.id}">Edit</button>
+            <button type="button" class="btn danger ghost" data-action="delete" data-id="${host.id}">Delete</button>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+}
+
+function render() {
+  renderDashboard();
+  renderDevices();
+  renderConfig();
+}
+
 function fillDatalist(id, values) {
   document.getElementById(id).innerHTML = values
     .map((value) => `<option value="${escapeHtml(value)}"></option>`)
@@ -197,6 +302,46 @@ function methodRow(method = { type: "ssh", target: "", label: "" }) {
   return row;
 }
 
+function bindMethodList(list, ipFieldId) {
+  list.addEventListener("click", (event) => {
+    if (event.target.matches("[data-remove-method]")) {
+      event.target.closest(".method-row").remove();
+    }
+  });
+  list.addEventListener("change", (event) => {
+    if (!event.target.matches(".method-type")) return;
+    const row = event.target.closest(".method-row");
+    const target = row.querySelector(".method-target");
+    const label = row.querySelector(".method-label");
+    if (event.target.value === "ping") {
+      target.placeholder = "address, e.g. 192.168.1.10 or 192.168.1.10:22";
+      if (!target.value.trim()) {
+        target.value = document.getElementById(ipFieldId).value.trim();
+      }
+      if (!label.value.trim()) {
+        label.value = "Ping";
+      }
+    }
+  });
+}
+
+function readMethods(list) {
+  return [...list.querySelectorAll(".method-row")]
+    .map((row) => ({
+      type: row.querySelector(".method-type").value,
+      target: row.querySelector(".method-target").value.trim(),
+      label: row.querySelector(".method-label").value.trim() || null,
+    }))
+    .filter((method) => method.target);
+}
+
+function resetConfigForm() {
+  configForm.reset();
+  document.getElementById("config-error").hidden = true;
+  configMethodsList.innerHTML = "";
+  configMethodsList.appendChild(methodRow({ type: "ping", target: "", label: "Ping" }));
+}
+
 function openDialog(host = null) {
   document.getElementById("dialog-title").textContent = host ? "Edit host" : "Add host";
   document.getElementById("host-id").value = host ? host.id : "";
@@ -216,13 +361,6 @@ function openDialog(host = null) {
 }
 
 function readForm() {
-  const methods = [...methodsList.querySelectorAll(".method-row")]
-    .map((row) => ({
-      type: row.querySelector(".method-type").value,
-      target: row.querySelector(".method-target").value.trim(),
-      label: row.querySelector(".method-label").value.trim() || null,
-    }))
-    .filter((method) => method.target);
   return {
     name: document.getElementById("field-name").value.trim(),
     ip_or_hostname: document.getElementById("field-ip").value.trim(),
@@ -233,7 +371,22 @@ function readForm() {
       .value.split(",")
       .map((tag) => tag.trim())
       .filter(Boolean),
-    connection_methods: methods,
+    connection_methods: readMethods(methodsList),
+  };
+}
+
+function readConfigForm() {
+  return {
+    name: document.getElementById("config-name").value.trim(),
+    ip_or_hostname: document.getElementById("config-ip").value.trim(),
+    location: document.getElementById("config-location").value.trim(),
+    hardware_type: document.getElementById("config-hardware").value.trim(),
+    tags: document
+      .getElementById("config-tags")
+      .value.split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    connection_methods: readMethods(configMethodsList),
   };
 }
 
@@ -251,7 +404,7 @@ async function checkHost(id) {
   await refresh();
 }
 
-board.addEventListener("click", async (event) => {
+async function handleHostAction(event) {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const host = state.hosts.find((item) => String(item.id) === button.dataset.id);
@@ -303,34 +456,25 @@ board.addEventListener("click", async (event) => {
   } finally {
     button.disabled = false;
   }
+}
+
+board.addEventListener("click", handleHostAction);
+configDeviceList.addEventListener("click", handleHostAction);
+
+document.querySelectorAll(".menu-btn").forEach((button) => {
+  button.addEventListener("click", () => setView(button.dataset.view));
 });
 
-document.getElementById("add-host-btn").addEventListener("click", () => openDialog());
 document.getElementById("close-dialog-btn").addEventListener("click", () => dialog.close());
 document.getElementById("cancel-dialog-btn").addEventListener("click", () => dialog.close());
 document.getElementById("add-method-btn").addEventListener("click", () => {
   methodsList.appendChild(methodRow());
 });
-methodsList.addEventListener("click", (event) => {
-  if (event.target.matches("[data-remove-method]")) {
-    event.target.closest(".method-row").remove();
-  }
+document.getElementById("config-add-method-btn").addEventListener("click", () => {
+  configMethodsList.appendChild(methodRow());
 });
-methodsList.addEventListener("change", (event) => {
-  if (!event.target.matches(".method-type")) return;
-  const row = event.target.closest(".method-row");
-  const target = row.querySelector(".method-target");
-  const label = row.querySelector(".method-label");
-  if (event.target.value === "ping") {
-    target.placeholder = "address, e.g. 192.168.1.10 or 192.168.1.10:22";
-    if (!target.value.trim()) {
-      target.value = document.getElementById("field-ip").value.trim();
-    }
-    if (!label.value.trim()) {
-      label.value = "Ping";
-    }
-  }
-});
+bindMethodList(methodsList, "field-ip");
+bindMethodList(configMethodsList, "config-ip");
 
 document.getElementById("search-input").addEventListener("input", (event) => {
   state.query = event.target.value;
@@ -379,6 +523,20 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
+configForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.getElementById("config-error");
+  try {
+    await api("/api/hosts", { method: "POST", body: JSON.stringify(readConfigForm()) });
+    resetConfigForm();
+    await refresh();
+    showToast("Device saved");
+  } catch (error) {
+    errorEl.hidden = false;
+    errorEl.textContent = error.message;
+  }
+});
+
 document.getElementById("delete-host-btn").addEventListener("click", async () => {
   const hostId = document.getElementById("host-id").value;
   if (!hostId || !window.confirm("Delete this host?")) return;
@@ -392,6 +550,11 @@ document.getElementById("delete-host-btn").addEventListener("click", async () =>
   }
 });
 
+resetConfigForm();
+setView("dashboard");
 refresh().catch((error) => {
-  board.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+  dashboardList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
 });
+window.setInterval(() => {
+  refresh().catch(() => {});
+}, 20000);

@@ -28,7 +28,22 @@ CREATE TABLE IF NOT EXISTS hosts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS check_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    latency_ms REAL,
+    detail TEXT,
+    checked_at TEXT NOT NULL,
+    FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_check_history_host_checked
+    ON check_history (host_id, checked_at DESC);
 """
+
+HISTORY_LIMIT = 40
 
 
 def utc_now() -> str:
@@ -82,7 +97,46 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "last_check_detail": row["last_check_detail"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "recent_checks": [],
     }
+
+
+def _history_rows(conn: sqlite3.Connection, host_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT status, latency_ms, detail, checked_at
+        FROM check_history
+        WHERE host_id = ?
+        ORDER BY checked_at DESC, id DESC
+        LIMIT ?
+        """,
+        (host_id, HISTORY_LIMIT),
+    ).fetchall()
+    history = [
+        {
+            "status": row["status"],
+            "latency_ms": row["latency_ms"],
+            "detail": row["detail"],
+            "checked_at": row["checked_at"],
+        }
+        for row in rows
+    ]
+    history.reverse()
+    return history
+
+
+def _attach_history(conn: sqlite3.Connection, host: dict[str, Any]) -> dict[str, Any]:
+    host["recent_checks"] = _history_rows(conn, host["id"])
+    if not host["recent_checks"] and host.get("last_checked_at") and host.get("last_status") not in (None, "unknown"):
+        host["recent_checks"] = [
+            {
+                "status": host["last_status"],
+                "latency_ms": host["last_latency_ms"],
+                "detail": host["last_check_detail"],
+                "checked_at": host["last_checked_at"],
+            }
+        ]
+    return host
 
 
 def list_hosts() -> list[dict[str, Any]]:
@@ -90,13 +144,13 @@ def list_hosts() -> list[dict[str, Any]]:
         rows = conn.execute(
             "SELECT * FROM hosts ORDER BY location COLLATE NOCASE, name COLLATE NOCASE"
         ).fetchall()
-    return [row_to_host(row) for row in rows]
+        return [_attach_history(conn, row_to_host(row)) for row in rows]
 
 
 def get_host(host_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
-    return row_to_host(row) if row else None
+        return _attach_history(conn, row_to_host(row)) if row else None
 
 
 def create_host(payload: dict[str, Any]) -> dict[str, Any]:
@@ -195,4 +249,29 @@ def save_check_result(
             """,
             (status, now, latency_ms, detail, now, host_id),
         )
+        conn.execute(
+            """
+            INSERT INTO check_history (host_id, status, latency_ms, detail, checked_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (host_id, status, latency_ms, detail, now),
+        )
+        keep_ids = [
+            row["id"]
+            for row in conn.execute(
+                """
+                SELECT id FROM check_history
+                WHERE host_id = ?
+                ORDER BY checked_at DESC, id DESC
+                LIMIT ?
+                """,
+                (host_id, HISTORY_LIMIT),
+            ).fetchall()
+        ]
+        if keep_ids:
+            placeholders = ",".join("?" for _ in keep_ids)
+            conn.execute(
+                f"DELETE FROM check_history WHERE host_id = ? AND id NOT IN ({placeholders})",
+                (host_id, *keep_ids),
+            )
     return get_host(host_id)

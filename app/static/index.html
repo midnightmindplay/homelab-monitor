@@ -12,39 +12,101 @@
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
       </div>
-      <div class="topbar-actions">
-        <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
-        <button type="button" class="btn primary" id="add-host-btn">Add host</button>
-      </div>
+      <nav class="menu" aria-label="Main">
+        <button type="button" class="menu-btn active" data-view="dashboard">Dashboard</button>
+        <button type="button" class="menu-btn" data-view="devices">Devices</button>
+        <button type="button" class="menu-btn" data-view="config">Config</button>
+      </nav>
     </header>
 
-    <section class="toolbar">
-      <label class="search">
-        <span class="sr-only">Search hosts</span>
-        <input id="search-input" type="search" placeholder="Search name, IP, tag, location…" />
-      </label>
-      <div class="toolbar-group">
-        <label>
-          Group by
-          <select id="group-by">
-            <option value="location">Location</option>
-            <option value="hardware_type">Hardware type</option>
-            <option value="none">None</option>
-          </select>
-        </label>
-        <label>
-          Status
-          <select id="status-filter">
-            <option value="all">All</option>
-            <option value="up">Up</option>
-            <option value="down">Down</option>
-            <option value="unknown">Unknown</option>
-          </select>
-        </label>
+    <section id="view-dashboard" class="view">
+      <div class="view-toolbar">
+        <div>
+          <h2>Uptime</h2>
+          <p class="muted" id="dashboard-summary">Loading devices…</p>
+        </div>
+        <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
       </div>
+      <div id="dashboard-list" class="uptime-list" aria-live="polite"></div>
     </section>
 
-    <main id="host-board" class="board" aria-live="polite"></main>
+    <section id="view-devices" class="view" hidden>
+      <section class="toolbar">
+        <label class="search">
+          <span class="sr-only">Search hosts</span>
+          <input id="search-input" type="search" placeholder="Search name, IP, tag, location…" />
+        </label>
+        <div class="toolbar-group">
+          <label>
+            Group by
+            <select id="group-by">
+              <option value="location">Location</option>
+              <option value="hardware_type">Hardware type</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select id="status-filter">
+              <option value="all">All</option>
+              <option value="up">Up</option>
+              <option value="down">Down</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <main id="host-board" class="board" aria-live="polite"></main>
+    </section>
+
+    <section id="view-config" class="view" hidden>
+      <div class="view-toolbar">
+        <div>
+          <h2>Config</h2>
+          <p class="muted">Add devices and manage the inventory used by the dashboard.</p>
+        </div>
+      </div>
+
+      <form id="config-form" class="config-card">
+        <h3>Add device</h3>
+        <div class="form-grid">
+          <label>
+            Name
+            <input id="config-name" required maxlength="120" />
+          </label>
+          <label>
+            IP or hostname
+            <input id="config-ip" required maxlength="255" />
+          </label>
+          <label>
+            Location
+            <input id="config-location" maxlength="120" list="location-options" />
+          </label>
+          <label>
+            Hardware type
+            <input id="config-hardware" maxlength="80" list="hardware-options" />
+          </label>
+          <label class="full">
+            Tags
+            <input id="config-tags" placeholder="comma separated, e.g. prod, nas" />
+          </label>
+        </div>
+        <div class="methods-header">
+          <h3>Connection methods</h3>
+          <button type="button" class="btn ghost" id="config-add-method-btn">Add method</button>
+        </div>
+        <div id="config-methods-list" class="methods-list"></div>
+        <p id="config-error" class="form-error" hidden></p>
+        <div class="config-actions">
+          <button type="submit" class="btn primary">Save device</button>
+        </div>
+      </form>
+
+      <div class="config-card">
+        <h3>Devices</h3>
+        <div id="config-device-list" class="config-device-list"></div>
+      </div>
+    </section>
 
     <dialog id="host-dialog">
       <form id="host-form" method="dialog">

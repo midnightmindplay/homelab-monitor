@@ -50,11 +50,13 @@ The SQLite file is created automatically on first start.
 
 ## Using the UI
 
-- **Add host** to create a machine with location, hardware type, tags, and connection methods.
-- Group the board by **location** or **hardware type**.
-- **Check** one host or **Check all** to refresh up/down status.
+- Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
+- **Dashboard** shows a compact uptime bar for each device, with the device name and last checked time.
+- **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
+- **Config** is where you add more devices and edit or delete existing ones.
+- **Check all** refreshes up/down status and adds a new sample to each uptime bar.
 - HTTP/HTTPS/Proxmox buttons open in a new tab. **Ping** runs a TCP ping against the listed address and shows up/down plus latency. Other methods copy a connection URI to the clipboard. Use **Copy** on any method to copy its target.
-- Edit or delete a host from its card or the edit dialog. Changing a host address or connection methods clears the previous check result.
+- Changing a host address or connection methods clears the previous check result.
 
 ## API
 
