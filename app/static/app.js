@@ -5,6 +5,7 @@ const state = {
   controller: { url: "https://192.168.1.1", username: "", site: "", has_api_key: false, has_password: false, configured: false },
   discovery: { vendor: "", vendors: [], fields: {}, configured: false, name: "" },
   integrations: { categories: [], catalog: [], saved: [] },
+  lastDiscover: null,
   groupBy: "location",
   statusFilter: "all",
   query: "",
@@ -536,6 +537,7 @@ function setConfigView(view) {
   }
   if (view === "discover") {
     fillDiscoverSources();
+    renderDiscoverResults();
   }
 }
 
@@ -877,10 +879,55 @@ function renderConfig() {
     .join("");
 }
 
+function discoveredHosts() {
+  return state.hosts.filter((host) => (host.tags || []).includes("discovered"));
+}
+
+function renderDiscoverDevice(host, note = "") {
+  return `
+    <article class="discover-result-row">
+      <div>
+        <strong>${escapeHtml(host.name)}</strong>
+        <div class="muted">${escapeHtml(host.ip_or_hostname)} · ${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")}</div>
+      </div>
+      ${note ? `<span class="muted">${escapeHtml(note)}</span>` : ""}
+    </article>
+  `;
+}
+
+function renderDiscoverResults() {
+  const summary = document.getElementById("discover-results-summary");
+  const list = document.getElementById("discover-results-list");
+  if (!summary || !list) {
+    return;
+  }
+  const last = state.lastDiscover;
+  const discovered = discoveredHosts();
+  if (last) {
+    const added = last.added || [];
+    const skipped = last.skipped || [];
+    summary.textContent = `Last fetch found ${last.found} matching device${last.found === 1 ? "" : "s"}, added ${added.length}, and skipped ${skipped.length} already in inventory.`;
+  } else if (discovered.length) {
+    summary.textContent = `${discovered.length} discovered device${discovered.length === 1 ? "" : "s"} in inventory.`;
+  } else {
+    summary.textContent = "Fetch devices to list them here.";
+  }
+  if (!discovered.length && !(last && (last.added || []).length)) {
+    list.innerHTML = `<p class="muted">No discovered devices yet.</p>`;
+    return;
+  }
+  const addedIds = new Set((last?.added || []).map((host) => host.id));
+  const rows = discovered.length ? discovered : last.added || [];
+  list.innerHTML = rows
+    .map((host) => renderDiscoverDevice(host, addedIds.has(host.id) ? "Added" : ""))
+    .join("");
+}
+
 function render() {
   renderDashboard();
   renderDevices();
   renderConfig();
+  renderDiscoverResults();
 }
 
 function methodRow(method = { type: "ssh", target: "", label: "", poll_interval_seconds: 60 }) {
@@ -1811,7 +1858,9 @@ discoverForm.addEventListener("submit", async (event) => {
         integration: source === "local" ? "" : source,
       }),
     });
+    state.lastDiscover = result;
     await refresh();
+    renderDiscoverResults();
     showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
   } catch (error) {
     errorEl.hidden = false;

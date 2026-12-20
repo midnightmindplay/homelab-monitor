@@ -972,6 +972,40 @@ dialog::backdrop {
   accent-color: var(--accent);
 }
 
+.discover-results {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.discover-results h4 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.discover-results-list {
+  display: grid;
+  gap: 8px;
+}
+
+.discover-result-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  font-size: 12px;
+}
+
+.discover-result-row strong {
+  font-weight: 700;
+}
+
 .discover-controller-option {
   font-size: 0.95rem;
 }
