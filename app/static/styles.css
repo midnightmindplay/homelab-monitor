@@ -109,15 +109,44 @@ select {
   gap: 8px;
 }
 
-.uptime-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 220px) 1fr auto;
-  gap: 12px;
-  align-items: center;
+.uptime-card {
   background: var(--bg-card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.uptime-row,
+.uptime-method-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.uptime-method-list {
+  display: grid;
+  gap: 6px;
+  padding: 2px 0 2px 28px;
+}
+
+.uptime-toggle {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.uptime-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .uptime-name {
@@ -580,8 +609,13 @@ dialog::backdrop {
     flex-direction: column;
   }
 
-  .uptime-row {
+  .uptime-row,
+  .uptime-method-row {
     grid-template-columns: 1fr;
+  }
+
+  .uptime-method-list {
+    padding-left: 0;
   }
 
   .uptime-checked {

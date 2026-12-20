@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS hosts (
 CREATE TABLE IF NOT EXISTS check_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     host_id INTEGER NOT NULL,
+    method_key TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
     latency_ms REAL,
     detail TEXT,
@@ -190,6 +191,13 @@ def init_db() -> None:
         _ensure_column(conn, "hosts", "device_type", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "model", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_check_history_host_method_checked
+                ON check_history (host_id, method_key, checked_at DESC)
+            """
+        )
         _migrate_hardware_types_to_device_types(conn)
         _seed_catalog_from_hosts(conn)
         _seed_device_type_groups(conn)
@@ -238,19 +246,31 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "recent_checks": [],
+        "method_checks": [],
     }
 
 
-def _history_rows(conn: sqlite3.Connection, host_id: int) -> list[dict[str, Any]]:
+def method_history_key(index: int, method: dict[str, Any]) -> str:
+    method_type = str(method.get("type") or "").strip().lower()
+    target = str(method.get("target") or "").strip()
+    label = str(method.get("label") or "").strip()
+    return f"{index}|{method_type}|{target}|{label}"
+
+
+def _history_rows(
+    conn: sqlite3.Connection,
+    host_id: int,
+    method_key: str = "",
+) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
         SELECT status, latency_ms, detail, checked_at
         FROM check_history
-        WHERE host_id = ?
+        WHERE host_id = ? AND method_key = ?
         ORDER BY checked_at DESC, id DESC
         LIMIT ?
         """,
-        (host_id, HISTORY_LIMIT),
+        (host_id, method_key, HISTORY_LIMIT),
     ).fetchall()
     history = [
         {
@@ -265,6 +285,26 @@ def _history_rows(conn: sqlite3.Connection, host_id: int) -> list[dict[str, Any]
     return history
 
 
+def _method_checks(conn: sqlite3.Connection, host: dict[str, Any]) -> list[dict[str, Any]]:
+    checks = []
+    for index, method in enumerate(host.get("connection_methods") or []):
+        history = _history_rows(conn, host["id"], method_history_key(index, method))
+        latest = history[-1] if history else {}
+        checks.append(
+            {
+                "type": method.get("type") or "",
+                "target": method.get("target") or "",
+                "label": method.get("label"),
+                "last_status": latest.get("status") or "unknown",
+                "last_checked_at": latest.get("checked_at"),
+                "last_latency_ms": latest.get("latency_ms"),
+                "last_check_detail": latest.get("detail"),
+                "recent_checks": history,
+            }
+        )
+    return checks
+
+
 def _attach_history(conn: sqlite3.Connection, host: dict[str, Any]) -> dict[str, Any]:
     host["recent_checks"] = _history_rows(conn, host["id"])
     if not host["recent_checks"] and host.get("last_checked_at") and host.get("last_status") not in (None, "unknown"):
@@ -276,6 +316,7 @@ def _attach_history(conn: sqlite3.Connection, host: dict[str, Any]) -> dict[str,
                 "checked_at": host["last_checked_at"],
             }
         ]
+    host["method_checks"] = _method_checks(conn, host)
     return host
 
 
@@ -372,11 +413,36 @@ def delete_host(host_id: int) -> bool:
         return cursor.rowcount > 0
 
 
+def _prune_history(conn: sqlite3.Connection, host_id: int, method_key: str) -> None:
+    keep_ids = [
+        row["id"]
+        for row in conn.execute(
+            """
+            SELECT id FROM check_history
+            WHERE host_id = ? AND method_key = ?
+            ORDER BY checked_at DESC, id DESC
+            LIMIT ?
+            """,
+            (host_id, method_key, HISTORY_LIMIT),
+        ).fetchall()
+    ]
+    if keep_ids:
+        placeholders = ",".join("?" for _ in keep_ids)
+        conn.execute(
+            f"""
+            DELETE FROM check_history
+            WHERE host_id = ? AND method_key = ? AND id NOT IN ({placeholders})
+            """,
+            (host_id, method_key, *keep_ids),
+        )
+
+
 def save_check_result(
     host_id: int,
     status: str,
     latency_ms: float | None,
     detail: str,
+    method_results: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     now = utc_now()
     with connect() as conn:
@@ -394,29 +460,29 @@ def save_check_result(
         )
         conn.execute(
             """
-            INSERT INTO check_history (host_id, status, latency_ms, detail, checked_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO check_history (host_id, method_key, status, latency_ms, detail, checked_at)
+            VALUES (?, '', ?, ?, ?, ?)
             """,
             (host_id, status, latency_ms, detail, now),
         )
-        keep_ids = [
-            row["id"]
-            for row in conn.execute(
-                """
-                SELECT id FROM check_history
-                WHERE host_id = ?
-                ORDER BY checked_at DESC, id DESC
-                LIMIT ?
-                """,
-                (host_id, HISTORY_LIMIT),
-            ).fetchall()
-        ]
-        if keep_ids:
-            placeholders = ",".join("?" for _ in keep_ids)
+        _prune_history(conn, host_id, "")
+        for item in method_results or []:
+            method_key = item["method_key"]
             conn.execute(
-                f"DELETE FROM check_history WHERE host_id = ? AND id NOT IN ({placeholders})",
-                (host_id, *keep_ids),
+                """
+                INSERT INTO check_history (host_id, method_key, status, latency_ms, detail, checked_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    host_id,
+                    method_key,
+                    item["status"],
+                    item.get("latency_ms"),
+                    item.get("detail"),
+                    now,
+                ),
             )
+            _prune_history(conn, host_id, method_key)
     return get_host(host_id)
 
 

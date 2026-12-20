@@ -25,7 +25,7 @@ Each host stores:
 
 `connection_methods.type` is typically `ssh`, `https`, `http`, `proxmox`, `rdp`, `vnc`, `smb`, `ping`, or `other`. `target` can be a hostname, `host:port`, or a full URL/URI. A `ping` method runs a TCP ping against the listed address: if a port is included, that port is probed; otherwise common TCP ports are tried.
 
-The database also keeps the latest check result: `last_status`, `last_checked_at`, `last_latency_ms`, and `last_check_detail`.
+The database also keeps the latest check result: `last_status`, `last_checked_at`, `last_latency_ms`, and `last_check_detail`. Check history is stored for the device summary and for each connection method.
 
 ## Setup
 
@@ -52,7 +52,7 @@ The SQLite file is created automatically on first start.
 ## Using the UI
 
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
-- **Dashboard** shows a compact uptime bar for each device, with the device name and last checked time.
+- **Dashboard** shows a compact summary uptime bar for each device, with the device name and last checked time. Expand a device to see a timeline for each connection method, with a small space between graphs, or collapse it back to the summary.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
 - **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.

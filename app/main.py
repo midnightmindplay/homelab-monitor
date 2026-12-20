@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db
-from app.checker import check_host, tcp_ping
+from app.checker import check_host, check_method, tcp_ping
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
@@ -190,6 +190,21 @@ def delete_host(host_id: int) -> Response:
     return Response(status_code=204)
 
 
+def _method_results(host: dict) -> list[dict]:
+    results = []
+    for index, method in enumerate(host.get("connection_methods") or []):
+        checked = check_method(host, method)
+        results.append(
+            {
+                "method_key": db.method_history_key(index, method),
+                "status": checked["status"],
+                "latency_ms": checked["latency_ms"],
+                "detail": checked["detail"],
+            }
+        )
+    return results
+
+
 def _run_check(host: dict) -> CheckResult:
     result = check_host(host)
     saved = db.save_check_result(
@@ -197,6 +212,7 @@ def _run_check(host: dict) -> CheckResult:
         result["status"],
         result["latency_ms"],
         result["detail"],
+        _method_results(host),
     )
     assert saved is not None
     return CheckResult(
@@ -223,11 +239,13 @@ def tcp_ping_host(host_id: int, payload: TcpPingRequest | None = None) -> CheckR
         raise HTTPException(status_code=404, detail="Host not found")
     target = (payload.target if payload else None) or host["ip_or_hostname"]
     result = tcp_ping(target)
+    method_results = _method_results(host)
     saved = db.save_check_result(
         host["id"],
         result["status"],
         result["latency_ms"],
         result["detail"],
+        method_results,
     )
     assert saved is not None
     return CheckResult(

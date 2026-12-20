@@ -149,6 +149,38 @@ def tcp_ping(target: str) -> dict[str, Any]:
     }
 
 
+def check_method(host: dict[str, Any], method: dict[str, Any]) -> dict[str, Any]:
+    method_type = str(method.get("type") or "").lower()
+    target = str(method.get("target") or host.get("ip_or_hostname") or "").strip()
+    if method_type == "ping":
+        return tcp_ping(target)
+
+    hostname, port = _host_from_target(target)
+    hostname = hostname or str(host.get("ip_or_hostname") or "").strip()
+    parsed_host, _ = _host_from_target(hostname)
+    hostname = parsed_host or hostname
+    port = port or TYPE_PORTS.get(method_type)
+    if hostname and port:
+        ok, latency_ms, detail = tcp_check(hostname, port)
+        return {
+            "status": "up" if ok else "down",
+            "latency_ms": latency_ms,
+            "detail": detail,
+        }
+    if hostname:
+        ok, latency_ms, detail = ping_check(hostname)
+        return {
+            "status": "up" if ok else "down",
+            "latency_ms": latency_ms,
+            "detail": detail,
+        }
+    return {
+        "status": "down",
+        "latency_ms": None,
+        "detail": "No check target available",
+    }
+
+
 def check_host(host: dict[str, Any]) -> dict[str, Any]:
     endpoints = candidate_endpoints(host)
     failures: list[str] = []

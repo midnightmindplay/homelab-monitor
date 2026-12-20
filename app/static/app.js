@@ -7,6 +7,7 @@ const state = {
   query: "",
   view: "dashboard",
   configView: "locations",
+  expandedHosts: new Set(),
 };
 
 const board = document.getElementById("host-board");
@@ -146,28 +147,45 @@ function formatLastChecked(value) {
   return date.toLocaleString();
 }
 
-function uptimePercent(host) {
-  const checks = host.recent_checks || [];
+function uptimePercent(checks) {
   if (!checks.length) return null;
   const up = checks.filter((item) => item.status === "up").length;
   return Math.round((up / checks.length) * 100);
 }
 
-function uptimeBar(host) {
-  const checks = [...(host.recent_checks || [])];
-  while (checks.length < BAR_SEGMENTS) {
-    checks.unshift({ status: "unknown" });
+function uptimeBar(checks, label) {
+  const samples = [...(checks || [])];
+  while (samples.length < BAR_SEGMENTS) {
+    samples.unshift({ status: "unknown" });
   }
-  return checks
+  return samples
     .slice(-BAR_SEGMENTS)
     .map((item) => {
       const status = item.status || "unknown";
       const title = item.checked_at
-        ? `${status} · ${formatLastChecked(item.checked_at)}`
-        : "No sample yet";
+        ? `${label} · ${status} · ${formatLastChecked(item.checked_at)}`
+        : `${label} · No sample yet`;
       return `<span class="uptime-seg ${escapeHtml(status)}" title="${escapeHtml(title)}"></span>`;
     })
     .join("");
+}
+
+function methodLabel(method) {
+  return method.label || method.type || "method";
+}
+
+function dashboardExpandable(host) {
+  return (host.method_checks || host.connection_methods || []).length > 0;
+}
+
+function syncDashboardExpandButton() {
+  const button = document.getElementById("dashboard-expand-btn");
+  if (!button) return;
+  const expandable = state.hosts.filter(dashboardExpandable);
+  const allExpanded =
+    expandable.length > 0 && expandable.every((host) => state.expandedHosts.has(host.id));
+  button.textContent = allExpanded ? "Collapse all" : "Expand all";
+  button.disabled = expandable.length === 0;
 }
 
 function setView(view) {
@@ -189,6 +207,7 @@ function renderDashboard() {
   if (!state.hosts.length) {
     summary.textContent = "No devices yet. Add some in Config.";
     dashboardList.innerHTML = `<div class="empty">No devices to show. Open Config to add the first one.</div>`;
+    syncDashboardExpandButton();
     return;
   }
   const up = state.hosts.filter((host) => host.last_status === "up").length;
@@ -196,20 +215,51 @@ function renderDashboard() {
   summary.textContent = `${state.hosts.length} devices · ${up} up · ${down} down`;
   dashboardList.innerHTML = state.hosts
     .map((host) => {
-      const percent = uptimePercent(host);
+      const percent = uptimePercent(host.recent_checks || []);
       const percentLabel = percent == null ? "n/a" : `${percent}%`;
+      const methods = host.method_checks || [];
+      const expanded = state.expandedHosts.has(host.id);
+      const toggle = dashboardExpandable(host)
+        ? `<button type="button" class="uptime-toggle" data-dashboard-toggle="${host.id}" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(host.name)} connection methods">${expanded ? "▾" : "▸"}</button>`
+        : "";
+      const methodRows = expanded
+        ? `<div class="uptime-method-list">${methods
+            .map((method) => {
+              const methodPercent = uptimePercent(method.recent_checks || []);
+              const methodPercentLabel = methodPercent == null ? "n/a" : `${methodPercent}%`;
+              const label = methodLabel(method);
+              return `
+                <div class="uptime-method-row">
+                  <div class="uptime-name">
+                    <strong>${escapeHtml(label)}</strong>
+                    <span class="muted">${escapeHtml(method.type || "")} · ${escapeHtml(methodPercentLabel)} recent uptime</span>
+                  </div>
+                  <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
+                  <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
+                </div>
+              `;
+            })
+            .join("")}</div>`
+        : "";
       return `
-        <article class="uptime-row">
-          <div class="uptime-name">
-            <strong>${escapeHtml(host.name)}</strong>
-            <span class="muted">${escapeHtml(percentLabel)} recent uptime</span>
+        <article class="uptime-card">
+          <div class="uptime-row">
+            <div class="uptime-name">
+              <div class="uptime-name-row">
+                ${toggle}
+                <strong>${escapeHtml(host.name)}</strong>
+              </div>
+              <span class="muted">${escapeHtml(percentLabel)} recent uptime · summary</span>
+            </div>
+            <div class="uptime-bar" aria-label="${escapeHtml(host.name)} summary uptime history">${uptimeBar(host.recent_checks, `${host.name} summary`)}</div>
+            <div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>
           </div>
-          <div class="uptime-bar" aria-label="${escapeHtml(host.name)} uptime history">${uptimeBar(host)}</div>
-          <div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>
+          ${methodRows}
         </article>
       `;
     })
     .join("");
+  syncDashboardExpandButton();
 }
 
 function renderDevices() {
@@ -853,6 +903,24 @@ document.getElementById("status-filter").addEventListener("change", (event) => {
   render();
 });
 
+dashboardList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-dashboard-toggle]");
+  if (!button) return;
+  const hostId = Number(button.dataset.dashboardToggle);
+  if (state.expandedHosts.has(hostId)) {
+    state.expandedHosts.delete(hostId);
+  } else {
+    state.expandedHosts.add(hostId);
+  }
+  renderDashboard();
+});
+document.getElementById("dashboard-expand-btn").addEventListener("click", () => {
+  const expandable = state.hosts.filter(dashboardExpandable);
+  const allExpanded =
+    expandable.length > 0 && expandable.every((host) => state.expandedHosts.has(host.id));
+  state.expandedHosts = allExpanded ? new Set() : new Set(expandable.map((host) => host.id));
+  renderDashboard();
+});
 document.getElementById("check-all-btn").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   button.disabled = true;

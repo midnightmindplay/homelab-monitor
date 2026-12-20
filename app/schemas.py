@@ -92,6 +92,17 @@ class CheckSample(BaseModel):
     checked_at: str
 
 
+class MethodCheckRead(BaseModel):
+    type: str
+    target: str
+    label: str | None = None
+    last_status: str = "unknown"
+    last_checked_at: str | None = None
+    last_latency_ms: float | None = None
+    last_check_detail: str | None = None
+    recent_checks: list[CheckSample] = Field(default_factory=list)
+
+
 class HostRead(HostWrite):
     id: int
     last_status: str = "unknown"
@@ -99,6 +110,7 @@ class HostRead(HostWrite):
     last_latency_ms: float | None = None
     last_check_detail: str | None = None
     recent_checks: list[CheckSample] = Field(default_factory=list)
+    method_checks: list[MethodCheckRead] = Field(default_factory=list)
     created_at: str
     updated_at: str
 
