@@ -32,7 +32,7 @@ CATEGORY_CATALOG = {
     "computer": ("Workstations", "Computer devices"),
     "phone": ("Phone", "Computer devices"),
     "iot": ("IoT", "Computer devices"),
-    "other": ("Discovered", "Computer devices"),
+    "other": ("Discovered", "Discovered"),
 }
 
 HOSTNAME_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (

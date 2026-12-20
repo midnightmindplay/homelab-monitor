@@ -427,8 +427,12 @@ function fillDeviceTypeSelect(id, selected = "") {
   select.disabled = types.length === 0;
 }
 
+function visibleDeviceTypeGroups() {
+  return (state.catalogs.device_type_groups || []).filter((item) => item.name !== "Discovered");
+}
+
 function fillGroupSelect(select, selected = "") {
-  const groups = (state.catalogs.device_type_groups || []).map((item) => item.name);
+  const groups = visibleDeviceTypeGroups().map((item) => item.name);
   select.innerHTML = [`<option value="">Select group…</option>`]
     .concat(
       groups.map(
@@ -503,7 +507,7 @@ function fillControllerForm() {
 function renderCatalogs() {
   const mapping = {
     locations: state.catalogs.locations,
-    "device-type-groups": state.catalogs.device_type_groups,
+    "device-type-groups": visibleDeviceTypeGroups(),
   };
   Object.entries(mapping).forEach(([key, items]) => {
     const list = document.querySelector(`[data-catalog-list="${key}"]`);
@@ -555,7 +559,9 @@ function renderCatalogs() {
               <div class="config-device-actions">
                 <select data-device-type-group="${item.id}">
                   ${item.group_name ? "" : `<option value="" selected>Ungrouped</option>`}
-                  ${(state.catalogs.device_type_groups || [])
+                  ${(item.group_name === "Discovered"
+                    ? state.catalogs.device_type_groups || []
+                    : visibleDeviceTypeGroups())
                     .map(
                       (entry) =>
                         `<option value="${escapeHtml(entry.name)}" ${entry.name === item.group_name ? "selected" : ""}>${escapeHtml(entry.name)}</option>`

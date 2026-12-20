@@ -163,6 +163,29 @@ def _migrate_hardware_types_to_device_types(conn: sqlite3.Connection) -> None:
             )
 
 
+def _ensure_discovered_group(conn: sqlite3.Connection) -> None:
+    now = utc_now()
+    group = conn.execute(
+        "SELECT id FROM catalog_options WHERE kind = 'device_type_group' AND name = 'Discovered'"
+    ).fetchone()
+    if group is None:
+        conn.execute(
+            """
+            INSERT INTO catalog_options (kind, name, group_name, sort_order, created_at)
+            VALUES ('device_type_group', 'Discovered', '', ?, ?)
+            """,
+            (_next_catalog_sort(conn, "device_type_group"), now),
+        )
+    discovered_type = conn.execute(
+        "SELECT id, group_name FROM catalog_options WHERE kind = 'device_type' AND name = 'Discovered'"
+    ).fetchone()
+    if discovered_type is not None and (discovered_type["group_name"] or "") != "Discovered":
+        conn.execute(
+            "UPDATE catalog_options SET group_name = 'Discovered' WHERE id = ?",
+            (discovered_type["id"],),
+        )
+
+
 def _seed_device_type_groups(conn: sqlite3.Connection) -> None:
     now = utc_now()
     for group_name in DEFAULT_DEVICE_TYPE_GROUPS:
@@ -295,6 +318,7 @@ def init_db() -> None:
         _migrate_hardware_types_to_device_types(conn)
         _seed_catalog_from_hosts(conn)
         _seed_device_type_groups(conn)
+        _ensure_discovered_group(conn)
 
 
 @contextmanager
