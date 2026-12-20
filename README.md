@@ -52,7 +52,7 @@ The SQLite file is created automatically on first start.
 ## Using the UI
 
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**.
-- **Dashboard** shows a compact summary uptime bar for each device, with the device name, percent uptime, and last checked time. Expand a device to hide the summary and see each connection method label and percent uptime on one line, with a compact timeline beside them.
+- **Dashboard** shows a compact summary uptime bar for each device, with the device name, percent uptime, and last checked time. Expand a device to hide the summary and see each connection method label and percent uptime as two evenly spaced columns, with the columns wide enough for the full method name.
 - **Devices** keeps the detailed inventory, grouping, connection actions, and per-host checks.
 - **Config** has a submenu for **Locations**, **Device types**, and **Devices**. Only the form for the selected submenu button is shown.
 - Add location and device type options first. Device types are grouped, for example Network devices and Computer devices. The Add device form only allows those saved dropdown values. Model is a free-text field.
