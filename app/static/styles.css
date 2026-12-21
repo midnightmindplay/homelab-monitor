@@ -943,6 +943,21 @@ select {
   grid-template-columns: 1fr 1fr auto;
 }
 
+.device-types-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.device-types-column {
+  min-width: 0;
+}
+
+.device-types-column .catalog-form-grouped {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
 .catalog-form select {
   width: 100%;
   background: var(--bg-elev);
@@ -1087,8 +1102,7 @@ h1 {
 
 body:not(.logged-out) .topbar,
 body.view-dashboard #view-dashboard .dashboard-toolbar,
-body.view-devices #view-devices .toolbar,
-body.view-config #view-config .config-sticky {
+body.view-devices #view-devices .toolbar {
   position: sticky;
   z-index: 20;
   background:
@@ -1105,25 +1119,26 @@ body:not(.logged-out) .topbar {
 
 body.view-config .topbar {
   align-items: flex-start;
-  border-bottom: 1px solid var(--line);
+}
+
+#config-submenu {
+  flex: 1 1 100%;
+  width: 100%;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+body.view-config #view-config {
+  padding-top: 12px;
 }
 
 body.view-dashboard #view-dashboard .dashboard-toolbar,
-body.view-devices #view-devices .toolbar,
-body.view-config #view-config .config-sticky {
+body.view-devices #view-devices .toolbar {
   top: var(--sticky-topbar-height, 88px);
   padding: 8px 0 12px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--line);
-}
-
-body.view-config #view-config .config-sticky {
-  border-bottom: 0;
-  padding-top: 12px;
-}
-
-body.view-config #view-config .config-sticky .submenu {
-  margin-bottom: 0;
 }
 
 body.view-devices .card {
@@ -1401,10 +1416,16 @@ dialog::backdrop {
 
 #host-form,
 #reassign-form,
-#api-keys-form {
+#api-keys-form,
+#create-user-form {
   padding: 18px;
   display: grid;
   gap: 16px;
+}
+
+#create-user-form .dialog-footer {
+  margin-top: 4px;
+  padding-top: 4px;
 }
 
 #discover-dialog {
@@ -1833,10 +1854,12 @@ dialog::backdrop {
     grid-template-columns: 1fr;
   }
 
+  .device-types-split,
   .form-grid,
   .method-row,
   .catalog-form,
   .catalog-form-grouped,
+  .device-types-column .catalog-form-grouped,
   .discover-range-row,
   .discover-form-row,
   .discover-type-grid {
@@ -1851,5 +1874,13 @@ dialog::backdrop {
   .submenu,
   .submenu .menu-btn {
     width: 100%;
+  }
+
+  #config-submenu {
+    width: 100%;
+  }
+
+  #config-submenu .menu-btn {
+    width: auto;
   }
 }

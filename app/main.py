@@ -384,6 +384,17 @@ def admin_set_password(user_id: int, request: Request, payload: AdminPasswordReq
     return JSONResponse(saved)
 
 
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int, request: Request) -> dict[str, bool]:
+    admin = _require_admin(request)
+    try:
+        auth.delete_user(user_id, admin["id"])
+    except ValueError as exc:
+        status_code = 404 if str(exc) == "User not found" else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return {"ok": True}
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

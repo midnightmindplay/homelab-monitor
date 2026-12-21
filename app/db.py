@@ -1354,6 +1354,27 @@ def delete_user_sessions(user_id: int) -> None:
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
+def delete_user(user_id: int) -> bool:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE users SET view_config = '{}', updated_at = ? WHERE id = ?",
+            (utc_now(), user_id),
+        )
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        leftover_user = conn.execute(
+            "SELECT id FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        leftover_sessions = conn.execute(
+            "SELECT token_hash FROM sessions WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if leftover_user is not None or leftover_sessions is not None:
+            raise RuntimeError("User data was not fully removed")
+        return cursor.rowcount > 0
+
+
 def purge_expired_sessions() -> None:
     with connect() as conn:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (utc_now(),))

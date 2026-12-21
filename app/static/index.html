@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-config-under-title" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-add-user-dialog" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -108,6 +108,14 @@
           <button type="button" class="btn ghost" id="logout-btn">Log out</button>
         </div>
       </div>
+      <nav class="submenu" id="config-submenu" aria-label="Config" hidden>
+        <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
+        <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
+        <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
+        <button type="button" class="menu-btn" data-config-view="users">Users</button>
+        <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
+        <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
+      </nav>
     </header>
 
     <section id="view-dashboard" class="view">
@@ -170,17 +178,6 @@
     </section>
 
     <section id="view-config" class="view" hidden>
-      <div class="config-sticky">
-        <nav class="submenu" id="config-submenu" aria-label="Config">
-          <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
-          <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
-          <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
-          <button type="button" class="menu-btn" data-config-view="users">Users</button>
-          <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
-          <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
-        </nav>
-      </div>
-
       <section id="config-panel-locations" class="config-card catalog-panel">
         <h3>Locations</h3>
         <form class="catalog-form" data-catalog="locations">
@@ -190,20 +187,26 @@
         <div class="catalog-list" data-catalog-list="locations" data-sort-list="locations"></div>
       </section>
 
-      <section id="config-panel-device-types" class="config-card catalog-panel" hidden>
-        <h3>Device type groups</h3>
-        <form class="catalog-form" data-catalog="device-type-groups">
-          <input name="name" maxlength="120" placeholder="Add a group, e.g. Network devices" required />
-          <button type="submit" class="btn primary">Add group</button>
-        </form>
-        <div class="catalog-list" data-catalog-list="device-type-groups" data-sort-list="device-type-groups"></div>
-        <h3>Device types</h3>
-        <form class="catalog-form catalog-form-grouped" data-catalog="device-types">
-          <input name="name" maxlength="80" placeholder="Add a device type, e.g. Switch" required />
-          <select name="group" required></select>
-          <button type="submit" class="btn primary">Add device type</button>
-        </form>
-        <div class="catalog-list grouped" data-catalog-list="device-types" data-sort-list="device-type-groups"></div>
+      <section id="config-panel-device-types" class="catalog-panel" hidden>
+        <div class="device-types-split">
+          <section class="config-card device-types-column">
+            <h3>Device type groups</h3>
+            <form class="catalog-form" data-catalog="device-type-groups">
+              <input name="name" maxlength="120" placeholder="Add a group, e.g. Network devices" required />
+              <button type="submit" class="btn primary">Add group</button>
+            </form>
+            <div class="catalog-list" data-catalog-list="device-type-groups" data-sort-list="device-type-groups"></div>
+          </section>
+          <section class="config-card device-types-column">
+            <h3>Device types</h3>
+            <form class="catalog-form catalog-form-grouped" data-catalog="device-types">
+              <input name="name" maxlength="80" placeholder="Add a device type, e.g. Switch" required />
+              <select name="group" required></select>
+              <button type="submit" class="btn primary">Add device type</button>
+            </form>
+            <div class="catalog-list grouped" data-catalog-list="device-types" data-sort-list="device-type-groups"></div>
+          </section>
+        </div>
       </section>
 
       <section id="config-panel-users" class="config-card catalog-panel" hidden>
@@ -211,7 +214,7 @@
           <h3>Users</h3>
           <button type="button" class="btn primary" id="add-user-btn">Add users</button>
         </div>
-        <p class="muted">Select one user to change that account’s password. Admin can use every screen. View only can open the Dashboard and save a view.</p>
+        <p class="muted">Select one user to change that account’s password or delete the account. Admin can use every screen. View only can open the Dashboard and save a view.</p>
         <div id="user-list" class="user-list"></div>
         <p id="create-user-recovery" class="recovery-code" hidden></p>
         <h3>Change password</h3>
@@ -227,6 +230,7 @@
           </label>
           <p id="change-password-error" class="form-error full" hidden></p>
           <div class="config-actions full">
+            <button type="button" class="btn danger ghost" id="delete-user-btn" disabled>Delete user</button>
             <button type="submit" class="btn primary" id="change-password-btn" disabled>Change password</button>
           </div>
         </form>

@@ -273,14 +273,23 @@ function selectedUser() {
   return state.users.find((user) => user.id === state.selectedUserId) || null;
 }
 
+function clearCreateUserRecovery() {
+  const recoveryEl = document.getElementById("create-user-recovery");
+  if (!recoveryEl) return;
+  recoveryEl.hidden = true;
+  recoveryEl.textContent = "";
+}
+
 function syncPasswordForm() {
   const user = selectedUser();
   const label = document.getElementById("change-password-user");
   const button = document.getElementById("change-password-btn");
+  const deleteButton = document.getElementById("delete-user-btn");
   if (label) {
     label.textContent = user ? `Changing password for ${user.username}` : "Select a user first.";
   }
   if (button) button.disabled = !user;
+  if (deleteButton) deleteButton.disabled = !user;
 }
 
 async function loadUsers() {
@@ -531,10 +540,16 @@ function setView(view) {
   if (saveViewBtn) saveViewBtn.hidden = view !== "config";
   const topbarConfig = document.getElementById("topbar-config");
   if (topbarConfig) topbarConfig.hidden = view !== "config";
-  syncStickyOffset();
   const topbarUptime = document.getElementById("topbar-uptime");
   if (topbarUptime) topbarUptime.hidden = view !== "dashboard";
+  const configSubmenu = document.getElementById("config-submenu");
+  if (configSubmenu) configSubmenu.hidden = view !== "config";
+  syncStickyOffset();
+  window.requestAnimationFrame(syncStickyOffset);
   if (view !== "devices") state.highlightedDeviceId = null;
+  if (view !== "config") {
+    clearCreateUserRecovery();
+  }
   if (view === "config") {
     setConfigView(state.configView);
   }
@@ -986,6 +1001,9 @@ function setConfigView(view) {
   document.getElementById("config-panel-discover").hidden = view !== "discover";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
   document.getElementById("config-panel-users").hidden = view !== "users";
+  if (view !== "users") {
+    clearCreateUserRecovery();
+  }
   if (view !== "devices") {
     setAddDeviceFormVisible(false);
   }
@@ -2857,6 +2875,25 @@ document.getElementById("create-user-form").addEventListener("submit", async (ev
     showToast("User created");
   } catch (error) {
     setAuthError("create-user-error", error.message);
+  }
+});
+
+document.getElementById("delete-user-btn").addEventListener("click", async () => {
+  const user = selectedUser();
+  if (!user) {
+    setAuthError("change-password-error", "Select a user first");
+    return;
+  }
+  if (!window.confirm(`Delete ${user.username}?`)) return;
+  setAuthError("change-password-error", "");
+  try {
+    await api(`/api/users/${user.id}`, { method: "DELETE" });
+    state.selectedUserId = null;
+    document.getElementById("change-password-form").reset();
+    await loadUsers();
+    showToast(`Deleted ${user.username}`);
+  } catch (error) {
+    setAuthError("change-password-error", error.message);
   }
 });
 

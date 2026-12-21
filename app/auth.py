@@ -148,6 +148,20 @@ def set_password(user_id: int, new_password: str) -> None:
     db.delete_user_sessions(user_id)
 
 
+def delete_user(user_id: int, actor_id: int) -> None:
+    user = db.get_user_by_id(user_id)
+    if user is None:
+        raise ValueError("User not found")
+    if user_id == actor_id:
+        raise ValueError("You cannot delete the signed-in account")
+    if user.get("role") == "admin":
+        admin_count = sum(1 for item in db.list_users() if item.get("role") == "admin")
+        if admin_count <= 1:
+            raise ValueError("The last admin account cannot be deleted")
+    if not db.delete_user(user_id):
+        raise ValueError("User not found")
+
+
 def start_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     expires = utc_now() + timedelta(days=SESSION_DAYS)
