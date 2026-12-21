@@ -161,6 +161,24 @@ class UnifiClient:
             ],
         }
 
+    def list_dhcp_scopes(self) -> list[dict[str, Any]]:
+        if not self.configured():
+            raise UnifiError("Save a UniFi API key or local username and password first")
+        errors: list[str] = []
+        if self.api_key:
+            try:
+                return self._dhcp_scopes_from_classic(self._api_key_headers(), self._classic_site_with_headers(self._api_key_headers()))
+            except UnifiError as exc:
+                errors.append(str(exc))
+            try:
+                return self._dhcp_scopes_from_integration()
+            except UnifiError as exc:
+                errors.append(str(exc))
+            if not (self.username and self.password):
+                raise UnifiError(errors[-1] if errors else "The UniFi controller did not return DHCP scopes")
+        self.login()
+        return self._dhcp_scopes_from_classic(self._session_headers(), self._classic_site())
+
     def list_inventory(self) -> list[dict[str, Any]]:
         if not self.configured():
             raise UnifiError("Save a UniFi API key or local username and password first")
@@ -223,6 +241,19 @@ class UnifiClient:
             [_from_integration_client(item) for item in clients],
         )
 
+    def _classic_site_with_headers(self, headers: dict[str, str]) -> str:
+        if self.site:
+            return self.site
+        payload = self._request(
+            "GET",
+            "/proxy/network/api/self/sites",
+            headers=headers,
+        )
+        sites = payload.get("data") if isinstance(payload, dict) else payload
+        if isinstance(sites, list) and sites:
+            return str(sites[0].get("name") or "default")
+        return "default"
+
     def _classic_site(self) -> str:
         if self.site:
             return self.site
@@ -242,6 +273,69 @@ class UnifiClient:
         if not isinstance(data, list):
             raise UnifiError("The UniFi controller returned an unexpected classic API response")
         return [item for item in data if isinstance(item, dict)]
+
+    def _dhcp_scopes_from_classic(self, headers: dict[str, str], site: str) -> list[dict[str, Any]]:
+        payload = self._request(
+            "GET",
+            f"/proxy/network/api/s/{site}/rest/networkconf",
+            headers=headers,
+        )
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise UnifiError("The UniFi controller returned an unexpected network list")
+        scopes = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("purpose") or "") == "wan":
+                continue
+            if item.get("dhcpd_enabled") is not True:
+                continue
+            subnet = str(item.get("ip_subnet") or "").strip()
+            if not subnet:
+                continue
+            scopes.append(
+                {
+                    "name": str(item.get("name") or "LAN"),
+                    "cidr": subnet,
+                    "start": str(item.get("dhcpd_start") or ""),
+                    "stop": str(item.get("dhcpd_stop") or ""),
+                    "vlan": item.get("vlan"),
+                }
+            )
+        return scopes
+
+    def _dhcp_scopes_from_integration(self) -> list[dict[str, Any]]:
+        site_id = self._integration_site_id()
+        scopes = []
+        for item in self._paged_integration(f"/proxy/network/integration/v1/sites/{site_id}/networks"):
+            network_id = str(item.get("id") or "")
+            if not network_id:
+                continue
+            detail = self._request(
+                "GET",
+                f"/proxy/network/integration/v1/sites/{site_id}/networks/{network_id}",
+                headers=self._api_key_headers(),
+            )
+            ipv4 = detail.get("ipv4Configuration") if isinstance(detail, dict) else {}
+            dhcp = (ipv4 or {}).get("dhcpConfiguration") or {}
+            if str(dhcp.get("mode") or "").upper() != "SERVER":
+                continue
+            host = str((ipv4 or {}).get("hostIpAddress") or "")
+            prefix = (ipv4 or {}).get("prefixLength")
+            if not host or prefix in (None, ""):
+                continue
+            address_range = dhcp.get("ipAddressRange") or {}
+            scopes.append(
+                {
+                    "name": str(detail.get("name") or item.get("name") or "LAN"),
+                    "cidr": f"{host}/{prefix}",
+                    "start": str(address_range.get("start") or ""),
+                    "stop": str(address_range.get("stop") or ""),
+                    "vlan": detail.get("vlanId"),
+                }
+            )
+        return scopes
 
     def _inventory_from_classic_api(self) -> list[dict[str, Any]]:
         site = self._classic_site()

@@ -13,6 +13,8 @@ PING_TIMEOUT_SECONDS = 1
 PORT_TIMEOUT_SECONDS = 0.35
 MAX_WORKERS = 32
 MAX_PREFIXLEN = 24
+MIN_SCAN_PREFIXLEN = 24
+MAX_SCAN_ADDRESSES = 1024
 CLASSIFY_PORTS = (22, 53, 80, 443, 445, 554, 631, 1883, 8006, 8080, 8443, 9100)
 
 DISCOVER_CATEGORIES = (
@@ -20,6 +22,7 @@ DISCOVER_CATEGORIES = (
     "access_point",
     "firewall",
     "computer",
+    "vm",
     "phone",
     "iot",
     "other",
@@ -30,6 +33,7 @@ CATEGORY_CATALOG = {
     "access_point": ("AP", "Network devices"),
     "firewall": ("Firewall", "Network devices"),
     "computer": ("Workstations", "Computer devices"),
+    "vm": ("VM", "VM"),
     "phone": ("Phone", "Computer devices"),
     "iot": ("IoT", "Computer devices"),
     "other": ("Discovered", "Discovered"),
@@ -38,6 +42,7 @@ CATEGORY_CATALOG = {
 HOSTNAME_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("switch", ("switch", "usw", "unifi-sw")),
     ("access_point", ("access-point", "accesspoint", "unifi-ap", "uap", "eap", "wifi-ap", "wlan-ap")),
+    ("vm", ("vm", "lxc", "qemu", "container")),
     ("phone", ("iphone", "ipad", "android", "pixel", "galaxy", "oneplus", "phone", "mobile")),
     (
         "iot",
@@ -140,6 +145,67 @@ def local_ipv4_networks() -> list[ipaddress.IPv4Network]:
             seen.add(key)
             networks.append(network)
     return networks
+
+
+def parse_scan_networks(values: list[str]) -> list[ipaddress.IPv4Network]:
+    networks: list[ipaddress.IPv4Network] = []
+    seen: set[str] = set()
+    for raw in values:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        if "/" not in text:
+            raise ValueError(f"{text} must include a CIDR prefix, for example 192.168.1.0/24")
+        try:
+            network = ipaddress.ip_network(text, strict=False)
+        except ValueError as exc:
+            raise ValueError(f"{text} is not a valid CIDR range") from exc
+        if not isinstance(network, ipaddress.IPv4Network):
+            raise ValueError(f"{text} must be an IPv4 CIDR range")
+        if not network.is_private:
+            raise ValueError(f"{text} must be a private IPv4 CIDR range")
+        if network.prefixlen < MIN_SCAN_PREFIXLEN:
+            raise ValueError(f"{text} is too large; use /{MIN_SCAN_PREFIXLEN} or a smaller range")
+        key = str(network)
+        if key not in seen:
+            seen.add(key)
+            networks.append(network)
+    if not networks:
+        raise ValueError("Enter at least one IP range in CIDR form, for example 192.168.1.0/24")
+    address_count = sum(network.num_addresses for network in networks)
+    if address_count > MAX_SCAN_ADDRESSES:
+        raise ValueError("Those ranges include too many addresses to scan")
+    return networks
+
+
+def cidr_from_address_mask(address: str, mask: str = "") -> str:
+    text = str(address or "").strip()
+    mask_text = str(mask or "").strip()
+    if not text:
+        return ""
+    try:
+        if "/" in text and not mask_text:
+            network = ipaddress.ip_network(text, strict=False)
+        elif mask_text:
+            if "/" in mask_text:
+                network = ipaddress.ip_network(f"{text.split('/')[0]}/{mask_text.split('/')[-1]}", strict=False)
+            elif mask_text.isdigit():
+                network = ipaddress.ip_network(f"{text.split('/')[0]}/{mask_text}", strict=False)
+            else:
+                network = ipaddress.ip_network(f"{text.split('/')[0]}/{mask_text}", strict=False)
+        else:
+            return ""
+    except ValueError:
+        return ""
+    if not isinstance(network, ipaddress.IPv4Network) or not network.is_private:
+        return ""
+    return str(network)
+
+
+def scan_addresses(network: ipaddress.IPv4Network) -> list[str]:
+    if network.prefixlen >= 31:
+        return [str(address) for address in network]
+    return [str(host) for host in network.hosts()]
 
 
 def local_ipv4_addresses() -> set[str]:
@@ -310,15 +376,14 @@ def classify_device(
     return "other"
 
 
-def discover_devices() -> list[dict[str, Any]]:
-    networks = local_ipv4_networks()
+def discover_devices(networks: list[ipaddress.IPv4Network] | None = None) -> list[dict[str, Any]]:
+    networks = list(networks or local_ipv4_networks())
     local_addresses = local_ipv4_addresses()
     neighbors = neighbor_table()
     gateway = default_gateway()
     candidates: set[str] = set()
     for network in networks:
-        for host in network.hosts():
-            candidates.add(str(host))
+        candidates.update(scan_addresses(network))
     candidates.update(
         address
         for address in neighbors

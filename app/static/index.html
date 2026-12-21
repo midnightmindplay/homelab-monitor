@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261220-discover-progress-bar" />
   </head>
   <body>
     <header class="topbar">
@@ -25,7 +25,20 @@
           <h2>Uptime</h2>
           <p class="muted" id="dashboard-summary">Loading devices…</p>
         </div>
-        <div class="toolbar-group">
+        <div class="toolbar-group dashboard-controls">
+          <div class="dashboard-switch" role="group" aria-label="Dashboard layout">
+            <span class="dashboard-switch-label">Layout</span>
+            <button type="button" class="menu-btn" data-dashboard-layout="cards">Cards</button>
+            <button type="button" class="menu-btn" data-dashboard-layout="wall">Wall</button>
+            <button type="button" class="menu-btn active" data-dashboard-layout="list">List</button>
+            <button type="button" class="menu-btn" data-dashboard-layout="split">Split</button>
+          </div>
+          <div class="dashboard-switch" role="group" aria-label="Dashboard detail">
+            <span class="dashboard-switch-label">View</span>
+            <button type="button" class="menu-btn" data-dashboard-mode="collapsed">Collapsed</button>
+            <button type="button" class="menu-btn active" data-dashboard-mode="detail">Detail</button>
+            <button type="button" class="menu-btn" data-dashboard-mode="expanded">Expanded</button>
+          </div>
           <button type="button" class="btn ghost" id="dashboard-expand-btn">Expand all</button>
           <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
         </div>
@@ -150,7 +163,7 @@
           <h3>Discover</h3>
         </div>
         <p class="muted">Choose a source and the device types to import. Save API connections under Integrations first.</p>
-        <form id="discover-form" class="discover-form">
+        <form id="discover-form" class="discover-form" novalidate>
           <div class="discover-form-row">
             <label>
               Location
@@ -161,13 +174,25 @@
               <select id="discover-source" required></select>
             </label>
           </div>
+          <div id="discover-ranges" class="discover-ranges" hidden>
+            <div class="methods-header">
+              <h4>IP ranges</h4>
+              <button type="button" class="btn primary" id="add-discover-range-btn" aria-label="Add IP range">+</button>
+            </div>
+            <p class="muted" id="discover-ranges-status">DHCP scopes from the firewall fill these ranges. Each range must stay in CIDR form, for example 192.168.1.0/24.</p>
+            <div id="discover-range-list" class="discover-range-list"></div>
+          </div>
           <fieldset class="discover-types">
             <legend>Device types to import</legend>
+            <div class="discover-types-header">
+              <button type="button" class="btn ghost" id="discover-select-all-btn">Select all</button>
+            </div>
             <div class="discover-type-grid">
               <label><input type="checkbox" name="device_types" value="switch" /> Switch</label>
               <label><input type="checkbox" name="device_types" value="access_point" /> Access point</label>
               <label><input type="checkbox" name="device_types" value="firewall" /> Firewall</label>
               <label><input type="checkbox" name="device_types" value="computer" /> Computer</label>
+              <label><input type="checkbox" name="device_types" value="vm" /> VM</label>
               <label><input type="checkbox" name="device_types" value="phone" /> Phone</label>
               <label><input type="checkbox" name="device_types" value="iot" /> IoT node</label>
               <label><input type="checkbox" name="device_types" value="other" /> Other</label>
@@ -177,9 +202,19 @@
           <div class="config-actions">
             <button type="submit" class="btn primary" id="confirm-discover-btn">Fetch</button>
           </div>
+          <div id="discover-progress" class="discover-progress" hidden role="status" aria-live="polite">
+            <div class="discover-progress-bar" aria-hidden="true"><span></span></div>
+            <p id="discover-progress-text" class="muted">Fetching devices…</p>
+          </div>
         </form>
         <section id="discover-results" class="discover-results">
-          <h4>Fetch results</h4>
+          <div class="methods-header">
+            <h4>Fetch results</h4>
+            <div class="toolbar-group">
+              <button type="button" class="btn ghost" id="discover-clear-results-btn" hidden>Clear</button>
+              <button type="button" class="btn primary" id="discover-add-selected-btn" hidden>Add selected</button>
+            </div>
+          </div>
           <p class="muted" id="discover-results-summary">Fetch devices to list them here.</p>
           <p id="discover-results-warning" class="form-error" hidden></p>
           <div id="discover-results-list" class="discover-results-list"></div>
@@ -246,6 +281,7 @@
           <button type="button" class="icon-btn" id="close-dialog-btn" aria-label="Close">×</button>
         </header>
         <input type="hidden" id="host-id" />
+        <input type="hidden" id="discover-result-index" />
         <div class="form-grid">
           <label>
             Name

@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from app.discover import cidr_from_address_mask
 from app.unifi import UnifiError, client_from_settings
 
 REQUEST_TIMEOUT_SECONDS = 15
@@ -332,6 +333,8 @@ def classify_vendor_device(*values: Any) -> str:
         return "phone"
     if any(token in text for token in ("camera", "iot", "sensor")):
         return "iot"
+    if any(token in text for token in ("virtual machine", "lxc", "qemu", "container")) or " vm" in f" {text} ":
+        return "vm"
     if any(token in text for token in ("server", "workstation", "desktop", "laptop", "computer")):
         return "computer"
     return "other"
@@ -886,7 +889,7 @@ def _proxmox_guest_device(
     return _device(
         guest_name,
         address or guest_name,
-        "computer",
+        "vm",
         "Proxmox VM" if kind == "qemu" else "Proxmox container",
         node=node,
         source_id=str(vmid or ""),
@@ -1020,7 +1023,7 @@ def _nutanix_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
             _device(
                 spec.get("name") or item.get("metadata", {}).get("uuid") or "",
                 address or spec.get("name") or "",
-                "computer",
+                "vm",
                 "Nutanix VM",
             )
         )
@@ -1044,8 +1047,222 @@ def _vsphere_inventory(settings: dict[str, str]) -> list[dict[str, Any] | None]:
     vms = _request("GET", f"{base}/api/vcenter/vm", headers=headers)
     for item in vms if isinstance(vms, list) else []:
         name = item.get("name") or item.get("vm") or ""
-        devices.append(_device(name, name, "computer", "vSphere VM"))
+        devices.append(_device(name, name, "vm", "vSphere VM"))
     return devices
+
+
+FIREWALL_DHCP_VENDORS = ("ubiquiti", "fortinet", "mikrotik", "meraki", "omada")
+
+
+def _scope(name: str, cidr: str, start: str = "", stop: str = "", vlan: Any = "") -> dict[str, Any] | None:
+    network = cidr_from_address_mask(cidr)
+    if not network:
+        return None
+    return {
+        "name": (name or network).strip() or network,
+        "cidr": network,
+        "start": str(start or ""),
+        "stop": str(stop or ""),
+        "vlan": vlan if vlan not in (None, "") else "",
+    }
+
+
+def _unifi_dhcp_scopes(settings: dict[str, str]) -> list[dict[str, Any]]:
+    client = client_from_settings(_unifi_settings(settings))
+    try:
+        rows = client.list_dhcp_scopes()
+    except UnifiError as exc:
+        raise VendorError(str(exc)) from exc
+    scopes = []
+    for item in rows:
+        scope = _scope(item.get("name") or "", item.get("cidr") or "", item.get("start") or "", item.get("stop") or "", item.get("vlan"))
+        if scope:
+            scopes.append(scope)
+    return scopes
+
+
+def _fortinet_dhcp_scopes(settings: dict[str, str]) -> list[dict[str, Any]]:
+    _require(settings, "url", "api_key")
+    base = _normalize_url(settings["url"])
+    vdom = urllib.parse.quote(settings.get("vdom") or "root")
+    headers = {"Authorization": f"Bearer {settings['api_key']}"}
+    payload = _request("GET", f"{base}/api/v2/cmdb/system.dhcp/server?vdom={vdom}", headers=headers)
+    rows = payload.get("results") if isinstance(payload, dict) else payload
+    scopes = []
+    for item in rows or []:
+        if str(item.get("status") or "enable").lower() in {"disable", "disabled"}:
+            continue
+        ranges = item.get("ip-range") or []
+        start = ""
+        stop = ""
+        if ranges and isinstance(ranges[0], dict):
+            start = str(ranges[0].get("start-ip") or "")
+            stop = str(ranges[0].get("end-ip") or "")
+        gateway = str(item.get("default-gateway") or start or "")
+        scope = _scope(
+            item.get("interface") or f"DHCP {item.get('id') or ''}".strip(),
+            cidr_from_address_mask(gateway or start, str(item.get("netmask") or "")),
+            start,
+            stop,
+        )
+        if scope:
+            scopes.append(scope)
+    return scopes
+
+
+def _mikrotik_dhcp_scopes(settings: dict[str, str]) -> list[dict[str, Any]]:
+    _require(settings, "url", "username", "password")
+    base = _normalize_url(settings["url"])
+    headers = _basic_headers(settings)
+    servers = _request("GET", f"{base}/rest/ip/dhcp-server", headers=headers)
+    addresses = _request("GET", f"{base}/rest/ip/address", headers=headers)
+    pools = _request("GET", f"{base}/rest/ip/pool", headers=headers)
+    address_by_iface = {
+        str(item.get("interface") or ""): str(item.get("address") or "")
+        for item in addresses or []
+        if isinstance(item, dict)
+    }
+    pool_by_name = {
+        str(item.get("name") or ""): str(item.get("ranges") or "")
+        for item in pools or []
+        if isinstance(item, dict)
+    }
+    scopes = []
+    for item in servers or []:
+        if str(item.get("disabled") or "").lower() in {"true", "yes"}:
+            continue
+        iface = str(item.get("interface") or "")
+        pool = pool_by_name.get(str(item.get("address-pool") or ""), "")
+        start, _, stop = pool.partition("-")
+        scope = _scope(item.get("name") or iface or "DHCP", address_by_iface.get(iface) or "", start, stop or start)
+        if scope:
+            scopes.append(scope)
+    return scopes
+
+
+def _meraki_dhcp_scopes(settings: dict[str, str]) -> list[dict[str, Any]]:
+    _require(settings, "api_key")
+    base = _normalize_url(settings.get("url") or "", "https://api.meraki.com/api/v1")
+    headers = _meraki_headers(settings)
+    org_id = (settings.get("org_id") or "").strip()
+    if not org_id:
+        orgs = _request("GET", f"{base}/organizations", headers=headers)
+        if not orgs:
+            raise VendorError("The Meraki API key did not return any organizations")
+        org_id = str(orgs[0]["id"])
+    network_id = (settings.get("network_id") or "").strip()
+    if network_id:
+        networks = [{"id": network_id, "name": network_id}]
+    else:
+        networks = _request("GET", f"{base}/organizations/{urllib.parse.quote(org_id)}/networks", headers=headers) or []
+    scopes = []
+    for network in networks:
+        net_id = urllib.parse.quote(str(network.get("id") or ""))
+        if not net_id:
+            continue
+        rows: list[dict[str, Any]] = []
+        try:
+            vlans = _request("GET", f"{base}/networks/{net_id}/appliance/vlans", headers=headers)
+            if isinstance(vlans, list):
+                rows.extend(item for item in vlans if isinstance(item, dict))
+        except VendorError:
+            try:
+                single = _request("GET", f"{base}/networks/{net_id}/appliance/singleLan", headers=headers)
+                if isinstance(single, dict):
+                    rows.append(single)
+            except VendorError:
+                continue
+        for item in rows:
+            if str(item.get("dhcpHandling") or "") != "Run a DHCP server":
+                continue
+            scope = _scope(
+                item.get("name") or network.get("name") or "LAN",
+                item.get("subnet") or item.get("cidr") or "",
+                "",
+                "",
+                item.get("id") or "",
+            )
+            if scope:
+                scopes.append(scope)
+    return scopes
+
+
+def _omada_site(settings: dict[str, str]) -> tuple[str, dict[str, str], str]:
+    _require(settings, "url", "omadac_id", "client_id", "client_secret")
+    base = _normalize_url(settings["url"])
+    omadac_id = settings["omadac_id"]
+    token = _request(
+        "POST",
+        f"{base}/openapi/authorize/token?grant_type=client_credentials",
+        {
+            "omadacId": omadac_id,
+            "client_id": settings["client_id"],
+            "client_secret": settings["client_secret"],
+        },
+    )
+    result = token.get("result") or token
+    access = result.get("accessToken") or result.get("access_token")
+    if not access:
+        raise VendorError("Omada did not return an access token")
+    headers = {"Authorization": f"AccessToken={access}"}
+    sites = _request("GET", f"{base}/openapi/v1/{urllib.parse.quote(omadac_id)}/sites?page=1&pageSize=100", headers=headers)
+    site_rows = ((sites.get("result") or {}).get("data")) or sites.get("data") or []
+    wanted = (settings.get("site") or "").strip().lower()
+    site = None
+    for item in site_rows:
+        name = str(item.get("name") or item.get("siteName") or "")
+        site_id = str(item.get("siteId") or item.get("id") or "")
+        if not wanted or wanted in {name.lower(), site_id.lower()}:
+            site = item
+            break
+    if site is None:
+        raise VendorError("Omada did not return a matching site")
+    return base, headers, str(site.get("siteId") or site.get("id") or "")
+
+
+def _omada_dhcp_scopes(settings: dict[str, str]) -> list[dict[str, Any]]:
+    base, headers, site_id = _omada_site(settings)
+    omadac_id = urllib.parse.quote(settings["omadac_id"])
+    payload = _request(
+        "GET",
+        f"{base}/openapi/v1/{omadac_id}/sites/{urllib.parse.quote(site_id)}/lan-networks?page=1&pageSize=200",
+        headers=headers,
+    )
+    rows = ((payload.get("result") or {}).get("data")) or payload.get("data") or []
+    scopes = []
+    for item in rows:
+        dhcp = item.get("dhcpSettings") or item.get("dhcpSettingsVO") or {}
+        if dhcp and dhcp.get("enable") is False:
+            continue
+        ranges = dhcp.get("ipRangePool") or []
+        start = ""
+        stop = ""
+        if ranges and isinstance(ranges[0], dict):
+            start = str(ranges[0].get("ipaddrStart") or ranges[0].get("ipRangeStart") or "")
+            stop = str(ranges[0].get("ipaddrEnd") or ranges[0].get("ipRangeEnd") or "")
+        cidr = str(item.get("gatewaySubnet") or item.get("subnet") or "")
+        if not dhcp and not cidr:
+            continue
+        if dhcp and dhcp.get("enable") is not True and not ranges:
+            continue
+        scope = _scope(item.get("name") or "LAN", cidr, start, stop, item.get("vlan") or item.get("vlanId") or "")
+        if scope:
+            scopes.append(scope)
+    return scopes
+
+
+def list_dhcp_scopes(vendor_id: str, settings: dict[str, str]) -> list[dict[str, Any]]:
+    handlers = {
+        "ubiquiti": _unifi_dhcp_scopes,
+        "fortinet": _fortinet_dhcp_scopes,
+        "mikrotik": _mikrotik_dhcp_scopes,
+        "meraki": _meraki_dhcp_scopes,
+        "omada": _omada_dhcp_scopes,
+    }
+    handler = handlers.get(vendor_id)
+    if handler is None:
+        raise VendorError("This integration does not provide firewall DHCP scopes")
+    return handler(settings)
 
 
 def _test_monitoring(vendor_id: str, settings: dict[str, str]) -> dict[str, Any]:

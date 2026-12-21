@@ -9,12 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.checker import check_method, tcp_ping
-from app.discover import CATEGORY_CATALOG, discover_devices
+from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
@@ -26,6 +26,8 @@ from app.schemas import (
     ControllerSettingsRead,
     ControllerSettingsWrite,
     ControllerTestResult,
+    DiscoverImportRequest,
+    DiscoverImportResult,
     DiscoverRequest,
     DiscoverySettingsWrite,
     DiscoverResult,
@@ -39,6 +41,8 @@ from app.unifi import UnifiError, client_from_settings
 from app.vendors import (
     VendorError,
     integration_categories,
+    FIREWALL_DHCP_VENDORS,
+    list_dhcp_scopes,
     list_inventory,
     proxmox_discovery_warning,
     test_connection,
@@ -173,12 +177,32 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Homelab Monitor", version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def disable_ui_cache(request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+def index() -> HTMLResponse:
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    script = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    html = html.replace(
+        '<script src="/static/monitor.js?v=20261220-firewall"></script>',
+        f"<script>\n{script}\n</script>",
+    )
+    html = html.replace(
+        '<script src="/static/app.js"></script>',
+        f"<script>\n{script}\n</script>",
+    )
+    return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/api/health")
@@ -311,6 +335,59 @@ def _ensure_discover_catalogs(categories: list[str]) -> None:
 @app.get("/api/discovery/vendors")
 def get_discovery_vendors() -> list[dict]:
     return vendor_catalog()
+
+
+@app.get("/api/discovery/networks")
+def get_discovery_networks() -> dict:
+    return {"networks": [str(network) for network in local_ipv4_networks()]}
+
+
+@app.get("/api/discovery/dhcp-scopes")
+def get_discovery_dhcp_scopes() -> dict:
+    scopes: list[dict] = []
+    warnings: list[str] = []
+    queried = []
+    for vendor_id in FIREWALL_DHCP_VENDORS:
+        try:
+            public = db.public_vendor_settings(vendor_id)
+        except ValueError:
+            continue
+        if not public.get("configured"):
+            continue
+        queried.append(public.get("name") or vendor_id)
+        try:
+            for item in list_dhcp_scopes(vendor_id, db.get_vendor_settings(vendor_id)):
+                cidr = cidr_from_address_mask(item.get("cidr") or "")
+                if not cidr:
+                    continue
+                scopes.append(
+                    {
+                        "vendor": vendor_id,
+                        "firewall": public.get("name") or vendor_id,
+                        "name": item.get("name") or cidr,
+                        "cidr": cidr,
+                        "start": item.get("start") or "",
+                        "stop": item.get("stop") or "",
+                        "vlan": item.get("vlan") or "",
+                    }
+                )
+        except (VendorError, ValueError) as exc:
+            warnings.append(f"{public.get('name') or vendor_id}: {exc}")
+    networks = []
+    for item in scopes:
+        if item["cidr"] not in networks:
+            networks.append(item["cidr"])
+    if not queried:
+        raise HTTPException(
+            status_code=400,
+            detail="Save a firewall integration in Config → Integrations first",
+        )
+    if not networks:
+        detail = "The firewall did not return any DHCP scopes"
+        if warnings:
+            detail = "; ".join(warnings)
+        raise HTTPException(status_code=400, detail=detail)
+    return {"networks": networks, "scopes": scopes, "warnings": warnings, "firewalls": queried}
 
 
 @app.get("/api/integrations")
@@ -447,60 +524,34 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
         except VendorError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:
-        found = discover_devices()
+        settings = {}
+        try:
+            networks = parse_scan_networks(payload.networks)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        found = discover_devices(networks)
     selected = set(payload.device_types)
     matched = [device for device in found if device["category"] in selected]
-    added = []
     skipped = []
     listed = []
     warning = proxmox_discovery_warning(settings, found) if vendor == "proxmox" else ""
     for device in matched:
         address = device["ip_or_hostname"]
         type_name, _group_name = CATEGORY_CATALOG[device["category"]]
-        if address in existing:
-            current = hosts_by_address.get(address)
-            if (
-                vendor
-                and current is not None
-                and "discovered" in (current.get("tags") or [])
-            ):
-                db.update_host(
-                    current["id"],
-                    {
-                        "name": device["name"],
-                        "location": current["location"],
-                        "device_type": type_name,
-                        "model": device.get("model") or current.get("model") or "",
-                        "source_node": device.get("node") or current.get("source_node") or "",
-                        "source_id": device.get("source_id") or current.get("source_id") or "",
-                        "ip_or_hostname": current["ip_or_hostname"],
-                        "tags": ["discovered", device["category"]],
-                        "connection_methods": current["connection_methods"],
-                    },
-                )
+        current = hosts_by_address.get(address)
+        in_inventory = address in existing
+        if in_inventory:
             skipped.append(address)
-            listed.append(
-                {
-                    "name": (current or device)["name"] if current else device["name"],
-                    "ip_or_hostname": address,
-                    "location": (current or {}).get("location") or payload.location,
-                    "device_type": (current or {}).get("device_type") or type_name,
-                    "model": device.get("model") or (current or {}).get("model") or "",
-                    "source_node": device.get("node") or (current or {}).get("source_node") or "",
-                    "source_id": device.get("source_id") or (current or {}).get("source_id") or "",
-                    "added": False,
-                }
-            )
-            continue
-        created = db.create_host(
+        listed.append(
             {
-                "name": device["name"],
-                "location": payload.location,
-                "device_type": type_name,
-                "model": device.get("model") or "",
-                "source_node": device.get("node") or "",
-                "source_id": device.get("source_id") or "",
+                "name": (current or device)["name"] if current else device["name"],
                 "ip_or_hostname": address,
+                "location": (current or {}).get("location") or payload.location,
+                "device_type": (current or {}).get("device_type") or type_name,
+                "model": device.get("model") or (current or {}).get("model") or "",
+                "source_node": device.get("node") or (current or {}).get("source_node") or "",
+                "source_id": device.get("source_id") or (current or {}).get("source_id") or "",
+                "category": device["category"],
                 "tags": ["discovered", device["category"]],
                 "connection_methods": [
                     {
@@ -510,30 +561,63 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                         "poll_interval_seconds": 60,
                     }
                 ],
+                "added": False,
+                "in_inventory": in_inventory,
             }
         )
-        added.append(created)
-        listed.append(
-            {
-                "name": created["name"],
-                "ip_or_hostname": created["ip_or_hostname"],
-                "location": created.get("location") or payload.location,
-                "device_type": created.get("device_type") or type_name,
-                "model": created.get("model") or device.get("model") or "",
-                "source_node": created.get("source_node") or device.get("node") or "",
-                "source_id": created.get("source_id") or device.get("source_id") or "",
-                "added": True,
-            }
-        )
-        existing.add(address)
     return {
         "scanned": len(found),
         "found": len(matched),
-        "added": added,
+        "added": [],
         "skipped": skipped,
         "listed": listed,
         "warning": warning,
     }
+
+
+@app.post("/api/hosts/discover/import", response_model=DiscoverImportResult)
+def import_discovered_hosts(payload: DiscoverImportRequest) -> dict:
+    existing = {host["ip_or_hostname"] for host in db.list_hosts()}
+    added = []
+    skipped = []
+    for device in payload.devices:
+        if device.location not in db.catalog_names("location"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{device.location} is not a configured location",
+            )
+        if device.device_type not in db.catalog_names("device_type"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{device.device_type} is not a configured device type",
+            )
+        if device.ip_or_hostname in existing:
+            skipped.append(device.ip_or_hostname)
+            continue
+        created = db.create_host(
+            {
+                "name": device.name,
+                "location": device.location,
+                "device_type": device.device_type,
+                "model": device.model,
+                "source_node": device.source_node,
+                "source_id": device.source_id,
+                "ip_or_hostname": device.ip_or_hostname,
+                "tags": device.tags or (["discovered", device.category] if device.category else ["discovered"]),
+                "connection_methods": [method.model_dump() for method in device.connection_methods]
+                or [
+                    {
+                        "type": "ping",
+                        "target": device.ip_or_hostname,
+                        "label": "Ping",
+                        "poll_interval_seconds": 60,
+                    }
+                ],
+            }
+        )
+        added.append(created)
+        existing.add(device.ip_or_hostname)
+    return {"added": added, "skipped": skipped}
 
 
 @app.post("/api/hosts/check", response_model=list[CheckResult])

@@ -17,6 +17,12 @@ const state = {
   collapsedConfigGroups: new Set(),
   collapsedConfigLocations: new Set(),
   collapsedConfigDeviceTypes: new Set(),
+  collapsedDashboardLocations: new Set(),
+  dashboardLayout: "list",
+  dashboardMode: "detail",
+  dashboardLocation: "",
+  discoverDhcpLoaded: false,
+  discoverConfigureIndex: null,
 };
 
 const board = document.getElementById("host-board");
@@ -50,6 +56,34 @@ function showToast(message) {
   showToast.timer = window.setTimeout(() => {
     toastEl.hidden = true;
   }, 2200);
+}
+
+function discoverProgressLabel(source, seconds) {
+  const sourceName =
+    source === "local"
+      ? "the local network"
+      : document.getElementById("discover-source")?.selectedOptions?.[0]?.textContent || "the selected source";
+  return `Fetching from ${sourceName}… ${seconds}s. Still working.`;
+}
+
+function startDiscoverProgress(source) {
+  const box = document.getElementById("discover-progress");
+  const text = document.getElementById("discover-progress-text");
+  if (!box || !text) return;
+  const started = Date.now();
+  box.hidden = false;
+  text.textContent = discoverProgressLabel(source, 0);
+  window.clearInterval(startDiscoverProgress.timer);
+  startDiscoverProgress.timer = window.setInterval(() => {
+    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    text.textContent = discoverProgressLabel(source, seconds);
+  }, 1000);
+}
+
+function stopDiscoverProgress() {
+  window.clearInterval(startDiscoverProgress.timer);
+  const box = document.getElementById("discover-progress");
+  if (box) box.hidden = true;
 }
 
 async function api(path, options = {}) {
@@ -190,14 +224,60 @@ function dashboardExpandable(host) {
   return (host.method_checks || host.connection_methods || []).length > 0;
 }
 
+function dashboardHostExpanded(host) {
+  return state.dashboardMode === "expanded" || state.expandedHosts.has(host.id);
+}
+
+function locationHealth(hosts) {
+  if (hosts.some((host) => host.last_status === "down")) return "down";
+  if (hosts.some((host) => host.last_status === "degraded")) return "degraded";
+  if (hosts.some((host) => host.last_status === "up")) return "up";
+  return "unknown";
+}
+
+function locationCounts(hosts) {
+  const counts = { up: 0, degraded: 0, down: 0, unknown: 0 };
+  for (const host of hosts) {
+    const status = host.last_status || "unknown";
+    counts[status] = (counts[status] || 0) + 1;
+  }
+  return counts;
+}
+
+function locationCountLabel(hosts) {
+  const counts = locationCounts(hosts);
+  const parts = [];
+  if (counts.up) parts.push(`${counts.up} up`);
+  if (counts.degraded) parts.push(`${counts.degraded} warning`);
+  if (counts.down) parts.push(`${counts.down} down`);
+  if (counts.unknown) parts.push(`${counts.unknown} unknown`);
+  return parts.join(" · ") || "No status";
+}
+
+function selectedDashboardLocation(groups) {
+  if (state.dashboardLocation && groups.some(([location]) => location === state.dashboardLocation)) {
+    return state.dashboardLocation;
+  }
+  const problem = groups.find(([, hosts]) => dashboardProblemHosts(hosts).length);
+  return (problem || groups[0] || [""])[0];
+}
+
+function syncDashboardControls() {
+  document.querySelectorAll("[data-dashboard-layout]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.dashboardLayout === state.dashboardLayout);
+  });
+  document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.dashboardMode === state.dashboardMode);
+  });
+}
+
 function syncDashboardExpandButton() {
   const button = document.getElementById("dashboard-expand-btn");
   if (!button) return;
   const expandable = state.hosts.filter(dashboardExpandable);
-  const allExpanded =
-    expandable.length > 0 && expandable.every((host) => state.expandedHosts.has(host.id));
-  button.textContent = allExpanded ? "Collapse all" : "Expand all";
+  button.textContent = state.dashboardMode === "expanded" ? "Collapse all" : "Expand all";
   button.disabled = expandable.length === 0;
+  syncDashboardControls();
 }
 
 function setView(view) {
@@ -214,11 +294,154 @@ function setView(view) {
   render();
 }
 
+function dashboardLocationGroups(hosts) {
+  const groups = new Map();
+  for (const host of hosts) {
+    const location = host.location || "Unassigned";
+    if (!groups.has(location)) groups.set(location, []);
+    groups.get(location).push(host);
+  }
+  const locationOrder = (state.catalogs.locations || []).map((item) => item.name);
+  return [...groups.entries()].sort(([a], [b]) => {
+    const left = locationOrder.indexOf(a);
+    const right = locationOrder.indexOf(b);
+    return (left === -1 ? 999 : left) - (right === -1 ? 999 : right);
+  });
+}
+
+function renderDashboardHost(host) {
+  const percent = uptimePercent(host.recent_checks || []);
+  const percentLabel = percent == null ? "n/a" : `${percent}%`;
+  const methods = host.method_checks || [];
+  const expanded = dashboardHostExpanded(host);
+  const toggle = dashboardExpandable(host)
+    ? `<button type="button" class="uptime-toggle" data-dashboard-toggle="${host.id}" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(host.name)} connection methods">${expanded ? "▾" : "▸"}</button>`
+    : "";
+  const methodRows = expanded
+    ? `<div class="uptime-method-list">${methods
+        .map((method) => {
+          const methodPercent = uptimePercent(method.recent_checks || []);
+          const methodPercentLabel = methodPercent == null ? "n/a" : `${methodPercent}%`;
+          const label = methodLabel(method);
+          return `
+            <div class="uptime-method-row ${escapeHtml(method.last_status || "unknown")}">
+              <div class="uptime-method-meta">
+                <strong>${escapeHtml(label)}</strong>
+                <span class="muted">${escapeHtml(methodPercentLabel)}</span>
+              </div>
+              <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
+              <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
+            </div>
+          `;
+        })
+        .join("")}</div>`
+    : "";
+  const summaryMeta = expanded ? "" : `<span class="muted">${escapeHtml(percentLabel)}</span>`;
+  const summaryBar = expanded
+    ? ""
+    : `<div class="uptime-bar" aria-label="${escapeHtml(host.name)} summary uptime history">${uptimeBar(host.recent_checks, `${host.name} summary`)}</div>`;
+  const summaryChecked = expanded
+    ? ""
+    : `<div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>`;
+  return `
+    <article class="uptime-card ${escapeHtml(host.last_status || "unknown")}${expanded ? " expanded" : ""}">
+      <div class="uptime-row${expanded ? " expanded" : ""}">
+        <div class="uptime-name">
+          <div class="uptime-name-row">
+            ${toggle}
+            <strong>${escapeHtml(host.name)}</strong>
+            ${summaryMeta}
+          </div>
+        </div>
+        ${summaryBar}
+        ${summaryChecked}
+      </div>
+      ${methodRows}
+    </article>
+  `;
+}
+
+function dashboardProblemHosts(hosts) {
+  return hosts.filter((host) => host.last_status === "down" || host.last_status === "degraded");
+}
+
+function renderDashboardLocationHeader(location, hosts, collapsed) {
+  const problems = dashboardProblemHosts(hosts);
+  const problemNames = problems.map((host) => host.name).join(", ");
+  return `
+    <h3>
+      <button type="button" class="catalog-collapse" data-collapse-dashboard-location="${escapeHtml(location)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(location)}">${collapsed ? "▸" : "▾"}</button>
+      <span>${escapeHtml(location)} (${hosts.length})</span>
+      ${problemNames ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
+    </h3>
+  `;
+}
+
+function renderDashboardLocationList(location, hosts) {
+  const collapsed = state.dashboardMode === "collapsed" || state.collapsedDashboardLocations.has(location);
+  const problems = dashboardProblemHosts(hosts);
+  return `
+    <section class="uptime-location${collapsed ? " collapsed" : ""}${problems.length ? " has-problem" : ""}">
+      ${renderDashboardLocationHeader(location, hosts, collapsed)}
+      <div class="uptime-location-devices"${collapsed ? " hidden" : ""}>${hosts.map(renderDashboardHost).join("")}</div>
+    </section>
+  `;
+}
+
+function renderDashboardLocationCard(location, hosts, { selectable = false, compact = false } = {}) {
+  const problems = dashboardProblemHosts(hosts);
+  const problemNames = problems.map((host) => host.name).join(", ");
+  const health = locationHealth(hosts);
+  const selected = state.dashboardLocation === location;
+  const showDevices = !compact && state.dashboardMode !== "collapsed";
+  return `
+    <article class="location-card ${escapeHtml(health)}${problems.length ? " has-problem" : ""}${selected ? " selected" : ""}" ${selectable ? `data-dashboard-location="${escapeHtml(location)}"` : ""}>
+      <header>
+        <strong>${escapeHtml(location)} (${hosts.length})</strong>
+        ${problemNames ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
+      </header>
+      <p class="location-card-status">${escapeHtml(locationCountLabel(hosts))}</p>
+      ${
+        showDevices
+          ? `<div class="uptime-location-devices">${hosts.map(renderDashboardHost).join("")}</div>`
+          : `<p class="muted">${problems.length ? escapeHtml(problemNames) : "All devices healthy"}</p>`
+      }
+    </article>
+  `;
+}
+
+function renderDashboardWallTile(location, hosts) {
+  const problems = dashboardProblemHosts(hosts);
+  const problemNames = problems.map((host) => host.name).join(", ");
+  const health = locationHealth(hosts);
+  const showDevices = state.dashboardMode !== "collapsed";
+  return `
+    <article class="wall-tile ${escapeHtml(health)}${problems.length ? " has-problem" : ""}" data-dashboard-location="${escapeHtml(location)}">
+      <p class="wall-tile-kicker">${escapeHtml(health === "up" ? "Healthy" : health === "degraded" ? "Warning" : health === "down" ? "Down" : "Unknown")}</p>
+      <h3>${escapeHtml(location)}</h3>
+      <p class="wall-tile-count">${hosts.length} device${hosts.length === 1 ? "" : "s"}</p>
+      <p>${escapeHtml(locationCountLabel(hosts))}</p>
+      ${problemNames ? `<p class="uptime-location-problems">${escapeHtml(problemNames)}</p>` : ""}
+      ${
+        showDevices
+          ? `<div class="wall-tile-devices">${hosts
+              .map((host) => {
+                if (state.dashboardMode === "expanded") return renderDashboardHost(host);
+                return `<span class="wall-device ${escapeHtml(host.last_status || "unknown")}">${escapeHtml(host.name)}</span>`;
+              })
+              .join("")}</div>`
+          : ""
+      }
+    </article>
+  `;
+}
+
 function renderDashboard() {
   const summary = document.getElementById("dashboard-summary");
   if (!state.hosts.length) {
     summary.textContent = "No devices yet. Add some in Config.";
     dashboardList.innerHTML = `<div class="empty">No devices to show. Open Config to add the first one.</div>`;
+    dashboardList.className = "uptime-list";
     syncDashboardExpandButton();
     return;
   }
@@ -226,61 +449,47 @@ function renderDashboard() {
   const degraded = state.hosts.filter((host) => host.last_status === "degraded").length;
   const down = state.hosts.filter((host) => host.last_status === "down").length;
   summary.textContent = `${state.hosts.length} devices · ${up} up · ${degraded} warning · ${down} down`;
-  dashboardList.innerHTML = state.hosts
-    .map((host) => {
-      const percent = uptimePercent(host.recent_checks || []);
-      const percentLabel = percent == null ? "n/a" : `${percent}%`;
-      const methods = host.method_checks || [];
-      const expanded = state.expandedHosts.has(host.id);
-      const toggle = dashboardExpandable(host)
-        ? `<button type="button" class="uptime-toggle" data-dashboard-toggle="${host.id}" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(host.name)} connection methods">${expanded ? "▾" : "▸"}</button>`
-        : "";
-      const methodRows = expanded
-        ? `<div class="uptime-method-list">${methods
-            .map((method) => {
-              const methodPercent = uptimePercent(method.recent_checks || []);
-              const methodPercentLabel = methodPercent == null ? "n/a" : `${methodPercent}%`;
-              const label = methodLabel(method);
-              return `
-                <div class="uptime-method-row ${escapeHtml(method.last_status || "unknown")}">
-                  <div class="uptime-method-meta">
-                    <strong>${escapeHtml(label)}</strong>
-                    <span class="muted">${escapeHtml(methodPercentLabel)}</span>
-                  </div>
-                  <div class="uptime-bar" aria-label="${escapeHtml(host.name)} ${escapeHtml(label)} uptime history">${uptimeBar(method.recent_checks, label)}</div>
-                  <div class="uptime-checked">${escapeHtml(formatLastChecked(method.last_checked_at))}</div>
-                </div>
-              `;
-            })
-            .join("")}</div>`
-        : "";
-      const summaryMeta = expanded
-        ? ""
-        : `<span class="muted">${escapeHtml(percentLabel)} recent uptime</span>`;
-      const summaryBar = expanded
-        ? ""
-        : `<div class="uptime-bar" aria-label="${escapeHtml(host.name)} summary uptime history">${uptimeBar(host.recent_checks, `${host.name} summary`)}</div>`;
-      const summaryChecked = expanded
-        ? ""
-        : `<div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>`;
-      return `
-        <article class="uptime-card ${escapeHtml(host.last_status || "unknown")}${expanded ? " expanded" : ""}">
-          <div class="uptime-row${expanded ? " expanded" : ""}">
-            <div class="uptime-name">
-              <div class="uptime-name-row">
-                ${toggle}
-                <strong>${escapeHtml(host.name)}</strong>
-              </div>
-              ${summaryMeta}
-            </div>
-            ${summaryBar}
-            ${summaryChecked}
-          </div>
-          ${methodRows}
-        </article>
-      `;
-    })
-    .join("");
+  const groups = dashboardLocationGroups(state.hosts);
+  state.dashboardLocation = selectedDashboardLocation(groups);
+  dashboardList.className = `uptime-list layout-${state.dashboardLayout} mode-${state.dashboardMode}`;
+
+  if (state.dashboardLayout === "cards") {
+    dashboardList.innerHTML = `<div class="location-card-grid">${groups
+      .map(([location, hosts]) => renderDashboardLocationCard(location, hosts, { selectable: true }))
+      .join("")}</div>`;
+  } else if (state.dashboardLayout === "wall") {
+    dashboardList.innerHTML = `<div class="wall-grid">${groups
+      .map(([location, hosts]) => renderDashboardWallTile(location, hosts))
+      .join("")}</div>`;
+  } else if (state.dashboardLayout === "split") {
+    const selected = groups.find(([location]) => location === state.dashboardLocation) || groups[0];
+    const [location, hosts] = selected;
+    dashboardList.innerHTML = `
+      <div class="dashboard-split">
+        <div class="dashboard-split-locations">
+          ${groups
+            .map(([name, items]) => renderDashboardLocationCard(name, items, { selectable: true, compact: true }))
+            .join("")}
+        </div>
+        <div class="dashboard-split-detail">
+          ${renderDashboardLocationList(location, hosts)}
+        </div>
+      </div>
+    `;
+  } else {
+    dashboardList.innerHTML = `
+      <div class="location-strip">
+        ${groups
+          .map(([location, hosts]) => {
+            const problems = dashboardProblemHosts(hosts);
+            const health = locationHealth(hosts);
+            return `<button type="button" class="location-strip-item ${escapeHtml(health)}${problems.length ? " has-problem" : ""}" data-dashboard-location="${escapeHtml(location)}">${escapeHtml(location)} · ${escapeHtml(locationCountLabel(hosts))}${problems.length ? ` · ${escapeHtml(problems.map((host) => host.name).join(", "))}` : ""}</button>`;
+          })
+          .join("")}
+      </div>
+      ${groups.map(([location, hosts]) => renderDashboardLocationList(location, hosts)).join("")}
+    `;
+  }
   syncDashboardExpandButton();
 }
 
@@ -564,17 +773,99 @@ function fillDiscoverSources() {
   if (!select) {
     return;
   }
-  const current = select.value || "local";
+  const current = select.value;
   const sources = [{ id: "local", name: "Local network scan" }].concat(
     (state.integrations.saved || [])
       .filter((item) => item.discover && item.configured)
       .map((item) => ({ id: item.vendor, name: item.name }))
   );
-  select.innerHTML = sources
-    .map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === current ? "selected" : ""}>${escapeHtml(item.name)}</option>`)
+  select.innerHTML = [`<option value="">Select…</option>`]
+    .concat(
+      sources.map(
+        (item) => `<option value="${escapeHtml(item.id)}" ${item.id === current ? "selected" : ""}>${escapeHtml(item.name)}</option>`
+      )
+    )
     .join("");
   if (![...select.options].some((option) => option.value === current)) {
-    select.value = "local";
+    select.value = "";
+  }
+  syncDiscoverRanges();
+}
+
+function discoverRangeValues() {
+  return [...document.querySelectorAll("#discover-range-list input[name='networks']")]
+    .map((input) => input.value.trim())
+    .filter(Boolean);
+}
+
+function isCidrRange(value) {
+  return /^(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(value.trim());
+}
+
+function renderDiscoverRangeRow(value = "", removable = false) {
+  return `
+    <div class="discover-range-row">
+      <input name="networks" maxlength="32" placeholder="192.168.1.0/24" value="${escapeHtml(value)}" ${removable ? "" : "required"} />
+      <button type="button" class="btn ghost" data-remove-discover-range ${removable ? "" : "hidden"}>Remove</button>
+    </div>
+  `;
+}
+
+function renderDiscoverRanges(values) {
+  const list = document.getElementById("discover-range-list");
+  if (!list) return;
+  const ranges = values.length ? values : [""];
+  list.innerHTML = ranges.map((value, index) => renderDiscoverRangeRow(value, ranges.length > 1 || index > 0)).join("");
+  const inputs = [...list.querySelectorAll("input[name='networks']")];
+  inputs.forEach((input, index) => {
+    input.required = index === 0;
+  });
+}
+
+async function ensureDiscoverRanges() {
+  const list = document.getElementById("discover-range-list");
+  const status = document.getElementById("discover-ranges-status");
+  if (!list) return;
+  if (state.discoverDhcpLoaded && list.children.length) return;
+  if (status) {
+    status.textContent = "Loading DHCP scopes from the firewall…";
+  }
+  let values = [""];
+  try {
+    const payload = await api("/api/discovery/dhcp-scopes");
+    if (Array.isArray(payload.networks) && payload.networks.length) {
+      values = payload.networks;
+    }
+    const names = (payload.scopes || []).map((item) => item.name).filter(Boolean);
+    if (status) {
+      status.textContent = names.length
+        ? `Loaded DHCP scopes: ${names.join(", ")}. Each range must stay in CIDR form.`
+        : "Enter each range in CIDR form, for example 192.168.1.0/24.";
+    }
+    state.discoverDhcpLoaded = true;
+  } catch (error) {
+    if (status) {
+      status.textContent = error.message;
+    }
+    state.discoverDhcpLoaded = false;
+  }
+  if (!list.children.length || !discoverRangeValues().length) {
+    renderDiscoverRanges(values);
+  }
+}
+
+function syncDiscoverRanges() {
+  const block = document.getElementById("discover-ranges");
+  const source = document.getElementById("discover-source");
+  if (!block || !source) return;
+  const local = source.value === "local";
+  block.hidden = !local;
+  block.querySelectorAll("input[name='networks']").forEach((input) => {
+    input.disabled = !local;
+    input.required = local && input === block.querySelector("input[name='networks']");
+  });
+  if (local) {
+    ensureDiscoverRanges();
   }
 }
 
@@ -799,9 +1090,9 @@ function renderConfigDevice(host) {
       <span class="drag-handle" aria-hidden="true">⋮⋮</span>
       <div class="config-device-body">
         <div class="config-device-line">
-          <strong>${escapeHtml(host.name)}</strong>
-          <span>${escapeHtml(host.device_type || "No device type")}</span>
-          <span>${escapeHtml(host.ip_or_hostname)}</span>
+          <strong class="config-device-name">${escapeHtml(host.name)}</strong>
+          <span class="config-device-type">${escapeHtml(host.device_type || "No device type")}</span>
+          <span class="config-device-address">${escapeHtml(host.ip_or_hostname)}</span>
         </div>
         ${methods ? `<ul class="config-method-list">${methods}</ul>` : `<p class="muted">No connection methods</p>`}
       </div>
@@ -893,14 +1184,25 @@ function discoverIdentityLine(host) {
   return `${host.ip_or_hostname} · ${host.location || "No location"} · ${host.device_type || "No device type"}`;
 }
 
-function renderDiscoverDevice(host) {
+function discoverResultKey(host, index) {
+  return `${host.ip_or_hostname}::${index}`;
+}
+
+function renderDiscoverDevice(host, index) {
+  const locked = Boolean(host.added || host.in_inventory);
+  const status = host.added ? "Added" : host.in_inventory ? "Already in inventory" : "Click to configure";
   return `
-    <article class="discover-result-row">
-      <div>
+    <article class="discover-result-row${locked ? "" : " selectable"}" data-discover-result="${index}">
+      ${
+        locked
+          ? `<span></span>`
+          : `<input type="checkbox" data-discover-select="${index}" ${host.selected ? "checked" : ""} aria-label="Select ${escapeHtml(host.name)}" />`
+      }
+      <div class="discover-result-main">
         <strong>${escapeHtml(host.name)}</strong>
         <div class="muted">${escapeHtml(discoverIdentityLine(host))}</div>
       </div>
-      <span class="muted">${host.added ? "Added" : "Already in inventory"}</span>
+      <span class="muted">${escapeHtml(status)}</span>
     </article>
   `;
 }
@@ -918,16 +1220,32 @@ function renderDiscoverResults() {
     warning.hidden = true;
     warning.textContent = "";
     list.innerHTML = "";
+    const addButton = document.getElementById("discover-add-selected-btn");
+    const clearButton = document.getElementById("discover-clear-results-btn");
+    if (addButton) addButton.hidden = true;
+    if (clearButton) clearButton.hidden = true;
     return;
   }
   const listed = last.listed || [];
+  const addable = listed.filter((host) => !host.added && !host.in_inventory);
+  const selected = addable.filter((host) => host.selected);
   summary.textContent = listed.length
-    ? `Last fetch found ${listed.length} device${listed.length === 1 ? "" : "s"}.`
+    ? `Last fetch found ${listed.length} device${listed.length === 1 ? "" : "s"}. Select the ones to add, or click a result to configure it first.`
     : "The last fetch did not find any matching devices.";
   warning.hidden = !last.warning;
   warning.textContent = last.warning || "";
+  const addButton = document.getElementById("discover-add-selected-btn");
+  const clearButton = document.getElementById("discover-clear-results-btn");
+  if (addButton) {
+    addButton.hidden = addable.length === 0;
+    addButton.disabled = selected.length === 0;
+    addButton.textContent = selected.length ? `Add selected (${selected.length})` : "Add selected";
+  }
+  if (clearButton) {
+    clearButton.hidden = false;
+  }
   list.innerHTML = listed.length
-    ? listed.map((host) => renderDiscoverDevice(host)).join("")
+    ? listed.map((host, index) => renderDiscoverDevice(host, index)).join("")
     : `<p class="muted">No devices to list from the last fetch.</p>`;
 }
 
@@ -1008,9 +1326,16 @@ function resetConfigForm() {
   fillCatalogDropdowns();
 }
 
-function openDialog(host = null) {
-  document.getElementById("dialog-title").textContent = host ? "Edit host" : "Add host";
-  document.getElementById("host-id").value = host ? host.id : "";
+function openDialog(host = null, options = {}) {
+  const configuring = options.discoverIndex != null;
+  state.discoverConfigureIndex = configuring ? options.discoverIndex : null;
+  document.getElementById("dialog-title").textContent = configuring
+    ? "Configure device"
+    : host
+      ? "Edit host"
+      : "Add host";
+  document.getElementById("host-id").value = host?.id || "";
+  document.getElementById("discover-result-index").value = configuring ? String(options.discoverIndex) : "";
   document.getElementById("field-name").value = host?.name || "";
   document.getElementById("field-ip").value = host?.ip_or_hostname || "";
   fillCatalogDropdowns({
@@ -1021,12 +1346,16 @@ function openDialog(host = null) {
   document.getElementById("field-device-type").value = host?.device_type || "";
   document.getElementById("field-model").value = host?.model || "";
   document.getElementById("field-tags").value = (host?.tags || []).join(", ");
-  document.getElementById("delete-host-btn").hidden = !host;
+  document.getElementById("delete-host-btn").hidden = !host || configuring;
   document.getElementById("form-error").hidden = true;
+  const saveButton = form.querySelector('button[type="submit"]');
+  if (saveButton) {
+    saveButton.textContent = configuring ? "Save configuration" : "Save";
+  }
   methodsList.innerHTML = "";
   const methods = host?.connection_methods?.length
     ? host.connection_methods
-    : [{ type: "ssh", target: host?.ip_or_hostname || "", label: "SSH" }];
+    : [{ type: configuring ? "ping" : "ssh", target: host?.ip_or_hostname || "", label: configuring ? "Ping" : "SSH" }];
   methods.forEach((method) => methodsList.appendChild(methodRow(method)));
   dialog.showModal();
 }
@@ -1574,9 +1903,45 @@ document.getElementById("devices-detail-btn").addEventListener("click", () => {
 });
 
 dashboardList.addEventListener("click", (event) => {
+  const locationButton = event.target.closest("button[data-collapse-dashboard-location]");
+  if (locationButton) {
+    const location = locationButton.dataset.collapseDashboardLocation;
+    if (state.dashboardMode === "collapsed") {
+      state.dashboardMode = "detail";
+      state.collapsedDashboardLocations.delete(location);
+    } else if (state.collapsedDashboardLocations.has(location)) {
+      state.collapsedDashboardLocations.delete(location);
+    } else {
+      state.collapsedDashboardLocations.add(location);
+    }
+    renderDashboard();
+    return;
+  }
+  const locationCard = event.target.closest("[data-dashboard-location]");
+  if (locationCard && !event.target.closest("button[data-dashboard-toggle]")) {
+    state.dashboardLocation = locationCard.dataset.dashboardLocation;
+    if (state.dashboardMode === "collapsed") {
+      state.dashboardMode = "detail";
+      if (state.dashboardLayout === "list") {
+        state.collapsedDashboardLocations = new Set(
+          dashboardLocationGroups(state.hosts)
+            .map(([location]) => location)
+            .filter((location) => location !== state.dashboardLocation)
+        );
+      }
+    }
+    if (state.dashboardLayout === "list") {
+      state.collapsedDashboardLocations.delete(state.dashboardLocation);
+    }
+    renderDashboard();
+    return;
+  }
   const button = event.target.closest("button[data-dashboard-toggle]");
   if (!button) return;
   const hostId = Number(button.dataset.dashboardToggle);
+  if (state.dashboardMode === "expanded") {
+    state.dashboardMode = "detail";
+  }
   if (state.expandedHosts.has(hostId)) {
     state.expandedHosts.delete(hostId);
   } else {
@@ -1584,11 +1949,32 @@ dashboardList.addEventListener("click", (event) => {
   }
   renderDashboard();
 });
+document.querySelectorAll("[data-dashboard-layout]").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.dashboardLayout = button.dataset.dashboardLayout;
+    renderDashboard();
+  });
+});
+document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.dashboardMode = button.dataset.dashboardMode;
+    if (state.dashboardMode === "expanded") {
+      state.expandedHosts = new Set(state.hosts.filter(dashboardExpandable).map((host) => host.id));
+    }
+    if (state.dashboardMode !== "expanded") {
+      state.expandedHosts = new Set();
+    }
+    renderDashboard();
+  });
+});
 document.getElementById("dashboard-expand-btn").addEventListener("click", () => {
-  const expandable = state.hosts.filter(dashboardExpandable);
-  const allExpanded =
-    expandable.length > 0 && expandable.every((host) => state.expandedHosts.has(host.id));
-  state.expandedHosts = allExpanded ? new Set() : new Set(expandable.map((host) => host.id));
+  if (state.dashboardMode === "expanded") {
+    state.dashboardMode = "detail";
+    state.expandedHosts = new Set();
+  } else {
+    state.dashboardMode = "expanded";
+    state.expandedHosts = new Set(state.hosts.filter(dashboardExpandable).map((host) => host.id));
+  }
   renderDashboard();
 });
 document.getElementById("check-all-btn").addEventListener("click", async (event) => {
@@ -1611,6 +1997,22 @@ form.addEventListener("submit", async (event) => {
   const hostId = document.getElementById("host-id").value;
   try {
     const payload = readForm();
+    if (state.discoverConfigureIndex != null) {
+      const listed = state.lastDiscover?.listed || [];
+      const current = listed[state.discoverConfigureIndex];
+      if (!current) {
+        throw new Error("That fetch result is no longer available");
+      }
+      listed[state.discoverConfigureIndex] = {
+        ...current,
+        ...payload,
+        selected: true,
+      };
+      dialog.close();
+      renderDiscoverResults();
+      showToast("Configuration saved. Add the device when you are ready.");
+      return;
+    }
     if (hostId) {
       await api(`/api/hosts/${hostId}`, { method: "PUT", body: JSON.stringify(payload) });
     } else {
@@ -1835,6 +2237,51 @@ document.getElementById("api-keys-list").addEventListener("click", async (event)
   }
 });
 
+function discoverTypeCheckboxes() {
+  return [...discoverForm.querySelectorAll('input[name="device_types"]')];
+}
+
+function syncDiscoverSelectAllButton() {
+  const button = document.getElementById("discover-select-all-btn");
+  if (!button) return;
+  const boxes = discoverTypeCheckboxes();
+  const allSelected = boxes.length > 0 && boxes.every((input) => input.checked);
+  button.textContent = allSelected ? "Clear all" : "Select all";
+}
+
+document.getElementById("discover-source").addEventListener("change", () => {
+  syncDiscoverRanges();
+});
+document.getElementById("discover-select-all-btn").addEventListener("click", () => {
+  const boxes = discoverTypeCheckboxes();
+  const selectAll = boxes.some((input) => !input.checked);
+  boxes.forEach((input) => {
+    input.checked = selectAll;
+  });
+  syncDiscoverSelectAllButton();
+});
+discoverForm.addEventListener("change", (event) => {
+  if (event.target.matches('input[name="device_types"]')) {
+    syncDiscoverSelectAllButton();
+  }
+});
+document.getElementById("add-discover-range-btn").addEventListener("click", () => {
+  const values = [...document.querySelectorAll("#discover-range-list input[name='networks']")].map((input) => input.value);
+  values.push("");
+  renderDiscoverRanges(values);
+  const inputs = document.querySelectorAll("#discover-range-list input[name='networks']");
+  inputs[inputs.length - 1]?.focus();
+});
+document.getElementById("discover-range-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-discover-range]");
+  if (!button) return;
+  const row = button.closest(".discover-range-row");
+  const values = [...document.querySelectorAll("#discover-range-list .discover-range-row")]
+    .filter((item) => item !== row)
+    .map((item) => item.querySelector("input[name='networks']")?.value || "");
+  renderDiscoverRanges(values.length ? values : [""]);
+});
+
 discoverForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById("discover-error");
@@ -1849,13 +2296,34 @@ discoverForm.addEventListener("submit", async (event) => {
     errorEl.textContent = "Select a location first";
     return;
   }
+  if (!source) {
+    errorEl.hidden = false;
+    errorEl.textContent = "Select a source first";
+    return;
+  }
   if (!deviceTypes.length) {
     errorEl.hidden = false;
     errorEl.textContent = "Select at least one device type to import";
     return;
   }
+  const networks = source === "local" ? discoverRangeValues() : [];
+  if (source === "local") {
+    if (!networks.length) {
+      errorEl.hidden = false;
+      errorEl.textContent = "Enter at least one IP range in CIDR form, for example 192.168.1.0/24";
+      return;
+    }
+    const invalid = networks.find((value) => !isCidrRange(value));
+    if (invalid) {
+      errorEl.hidden = false;
+      errorEl.textContent = `${invalid} must include a CIDR prefix, for example 192.168.1.0/24`;
+      return;
+    }
+  }
   button.disabled = true;
+  button.textContent = "Fetching…";
   errorEl.hidden = true;
+  startDiscoverProgress(source);
   try {
     const result = await api("/api/hosts/discover", {
       method: "POST",
@@ -1864,17 +2332,103 @@ discoverForm.addEventListener("submit", async (event) => {
         device_types: deviceTypes,
         use_controller: source !== "local",
         integration: source === "local" ? "" : source,
+        networks,
       }),
     });
-    state.lastDiscover = result;
+    state.lastDiscover = {
+      ...result,
+      listed: (result.listed || []).map((host) => ({ ...host, selected: false })),
+    };
     await refresh();
     renderDiscoverResults();
-    showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
+    showToast(`Found ${result.listed.length} device${result.listed.length === 1 ? "" : "s"}`);
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
   } finally {
+    stopDiscoverProgress();
     button.disabled = false;
+    button.textContent = "Fetch";
+  }
+});
+
+document.getElementById("discover-results-list").addEventListener("click", (event) => {
+  const checkbox = event.target.closest("input[data-discover-select]");
+  if (checkbox) {
+    const index = Number(checkbox.dataset.discoverSelect);
+    const host = state.lastDiscover?.listed?.[index];
+    if (host) {
+      host.selected = checkbox.checked;
+      renderDiscoverResults();
+    }
+    return;
+  }
+  const row = event.target.closest("[data-discover-result]");
+  if (!row) return;
+  const index = Number(row.dataset.discoverResult);
+  const host = state.lastDiscover?.listed?.[index];
+  if (!host || host.added || host.in_inventory) return;
+  openDialog(host, { discoverIndex: index });
+});
+document.getElementById("discover-results-list").addEventListener("change", (event) => {
+  const checkbox = event.target.closest("input[data-discover-select]");
+  if (!checkbox) return;
+  const index = Number(checkbox.dataset.discoverSelect);
+  const host = state.lastDiscover?.listed?.[index];
+  if (!host) return;
+  host.selected = checkbox.checked;
+  renderDiscoverResults();
+});
+document.getElementById("discover-clear-results-btn").addEventListener("click", () => {
+  state.lastDiscover = null;
+  renderDiscoverResults();
+});
+document.getElementById("discover-add-selected-btn").addEventListener("click", async () => {
+  const button = document.getElementById("discover-add-selected-btn");
+  const listed = state.lastDiscover?.listed || [];
+  const selected = listed.filter((host) => host.selected && !host.added && !host.in_inventory);
+  if (!selected.length) {
+    showToast("Select at least one device to add");
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api("/api/hosts/discover/import", {
+      method: "POST",
+      body: JSON.stringify({
+        devices: selected.map((host) => ({
+          name: host.name,
+          location: host.location,
+          device_type: host.device_type,
+          model: host.model || "",
+          ip_or_hostname: host.ip_or_hostname,
+          tags: host.tags || [],
+          connection_methods: host.connection_methods || [],
+          source_node: host.source_node || "",
+          source_id: host.source_id || "",
+          category: host.category || "",
+        })),
+      }),
+    });
+    const addedAddresses = new Set((result.added || []).map((host) => host.ip_or_hostname));
+    const skipped = new Set(result.skipped || []);
+    state.lastDiscover.listed = listed.map((host) => {
+      if (addedAddresses.has(host.ip_or_hostname)) {
+        return { ...host, added: true, selected: false };
+      }
+      if (skipped.has(host.ip_or_hostname)) {
+        return { ...host, in_inventory: true, selected: false };
+      }
+      return host;
+    });
+    await refresh();
+    renderDiscoverResults();
+    showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+    renderDiscoverResults();
   }
 });
 

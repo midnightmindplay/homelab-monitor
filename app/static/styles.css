@@ -104,18 +104,246 @@ select {
   font-size: 1.05rem;
 }
 
+.dashboard-controls {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.dashboard-switch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dashboard-switch-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-right: 2px;
+}
+
 .uptime-list {
   display: grid;
+  gap: 14px;
+}
+
+.location-card-grid,
+.wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.location-card,
+.wall-tile,
+.location-strip-item {
+  cursor: pointer;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  color: var(--text);
+  text-align: left;
+}
+
+.location-card header,
+.wall-tile h3 {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.location-card strong,
+.wall-tile h3 {
+  color: #fff;
+  font-size: 16px;
+}
+
+.location-card.has-problem,
+.location-card.has-problem strong,
+.location-card.has-problem .uptime-location-problems,
+.wall-tile.has-problem,
+.wall-tile.has-problem h3,
+.wall-tile.has-problem .uptime-location-problems,
+.location-strip-item.has-problem {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.location-card.selected {
+  border-color: var(--accent);
+}
+
+.location-card-status,
+.wall-tile-count,
+.wall-tile-kicker {
+  margin: 6px 0;
+}
+
+.wall-tile {
+  min-height: 160px;
+}
+
+.wall-tile.up {
+  border-color: var(--accent-2);
+}
+
+.wall-tile.degraded {
+  border-color: var(--warn);
+}
+
+.wall-tile.down,
+.wall-tile.has-problem {
+  border-color: var(--danger);
+}
+
+.wall-tile-kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.wall-tile-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.wall-device {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.wall-device.down,
+.wall-device.degraded {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.location-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.location-strip-item {
+  cursor: pointer;
+}
+
+.location-strip-item.up {
+  border-color: var(--accent-2);
+}
+
+.dashboard-split {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.dashboard-split-locations {
+  display: grid;
+  gap: 10px;
+}
+
+.mode-collapsed .location-card .uptime-location-devices,
+.mode-collapsed .wall-tile-devices {
+  display: none;
+}
+
+.layout-cards.mode-detail .uptime-row,
+.layout-cards.mode-expanded .uptime-row,
+.layout-wall.mode-expanded .uptime-row,
+.dashboard-split-locations .uptime-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.layout-cards.mode-detail .uptime-row .uptime-bar,
+.layout-cards.mode-detail .uptime-checked,
+.layout-cards.mode-expanded .uptime-row .uptime-bar,
+.layout-cards.mode-expanded .uptime-row .uptime-checked,
+.layout-wall.mode-expanded .uptime-row .uptime-bar,
+.layout-wall.mode-expanded .uptime-row .uptime-checked,
+.dashboard-split-locations .uptime-row .uptime-bar,
+.dashboard-split-locations .uptime-checked {
+  display: none;
+}
+
+.layout-cards.mode-expanded .location-card-grid,
+.layout-wall.mode-expanded .wall-grid {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.layout-cards .uptime-method-list,
+.layout-wall .uptime-method-list,
+.dashboard-split-locations .uptime-method-list {
+  grid-template-columns: max-content max-content minmax(60px, 1fr);
+  padding-left: 8px;
+}
+
+.layout-cards .uptime-method-row .uptime-checked,
+.layout-wall .uptime-method-row .uptime-checked,
+.dashboard-split-locations .uptime-method-row .uptime-checked {
+  display: none;
+}
+
+.layout-cards .uptime-method-row .uptime-bar,
+.layout-wall .uptime-method-row .uptime-bar {
+  margin-left: 8px;
+}
+
+.layout-cards .wall-tile-devices,
+.layout-wall.mode-expanded .wall-tile-devices {
+  display: grid;
+  gap: 6px;
+}
+
+.uptime-location h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.uptime-location.has-problem h3,
+.uptime-location.has-problem h3 span {
+  color: var(--danger);
+}
+
+.uptime-location-problems {
+  font-weight: 700;
+}
+
+.uptime-location-devices {
+  display: grid;
+  gap: 4px;
+}
+
+.uptime-location.collapsed .uptime-location-devices {
+  display: none;
 }
 
 .uptime-card {
   background: var(--bg-card);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border-radius: 8px;
+  padding: 4px 8px;
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 
 .uptime-card.degraded {
@@ -133,8 +361,8 @@ select {
 .uptime-row,
 .uptime-method-row {
   display: grid;
-  grid-template-columns: minmax(140px, 220px) 1fr auto;
-  gap: 12px;
+  grid-template-columns: minmax(240px, 340px) 1fr auto;
+  gap: 10px;
   align-items: center;
 }
 
@@ -190,13 +418,15 @@ select {
 }
 
 .uptime-toggle {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  padding: 0;
+  line-height: 1;
 }
 
 .uptime-name-row {
@@ -207,9 +437,14 @@ select {
 }
 
 .uptime-name {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: center;
   min-width: 0;
+}
+
+.uptime-name .muted {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .uptime-name strong,
@@ -222,7 +457,7 @@ select {
 .uptime-bar {
   display: flex;
   gap: 2px;
-  height: 18px;
+  height: 12px;
   min-width: 0;
 }
 
@@ -290,7 +525,7 @@ select {
 .config-location-group h4 {
   margin: 0;
   color: #fff;
-  font-size: 1.45rem;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -324,11 +559,26 @@ select {
 
 .config-device-line {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   justify-content: flex-start;
   gap: 10px;
   align-items: baseline;
   text-align: left;
+}
+
+.config-device-name {
+  order: 1;
+}
+
+.config-device-type {
+  order: 2;
+  font-weight: 400;
+}
+
+.config-device-address {
+  order: 3;
+  font-weight: 400;
 }
 
 .config-device-line span {
@@ -927,13 +1177,36 @@ dialog::backdrop {
   font-size: 0.85rem;
 }
 
-.discover-form select {
+.discover-form select,
+.discover-range-row input {
   width: 100%;
   background: var(--bg-elev);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
+}
+
+.discover-ranges {
+  display: grid;
+  gap: 10px;
+}
+
+.discover-ranges h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.discover-range-list {
+  display: grid;
+  gap: 8px;
+}
+
+.discover-range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
 }
 
 .discover-types {
@@ -947,6 +1220,12 @@ dialog::backdrop {
   padding: 0 6px;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+.discover-types-header {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
 .discover-type-grid {
@@ -973,6 +1252,40 @@ dialog::backdrop {
   accent-color: var(--accent);
 }
 
+.discover-progress {
+  display: grid;
+  gap: 8px;
+}
+
+.discover-progress-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+}
+
+.discover-progress-bar span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: discover-progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes discover-progress-slide {
+  0% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(150%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 .discover-results {
   display: grid;
   gap: 10px;
@@ -992,8 +1305,8 @@ dialog::backdrop {
 }
 
 .discover-result-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 12px;
@@ -1001,6 +1314,21 @@ dialog::backdrop {
   border-radius: 12px;
   background: var(--bg-elev);
   font-size: 12px;
+}
+
+.discover-result-row.selectable {
+  cursor: pointer;
+}
+
+.discover-result-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.discover-result-main {
+  min-width: 0;
 }
 
 .discover-result-row strong {
@@ -1122,8 +1450,16 @@ dialog::backdrop {
     flex-direction: column;
   }
 
-  .uptime-row {
+  .dashboard-split {
     grid-template-columns: 1fr;
+  }
+
+  .uptime-row {
+    grid-template-columns: minmax(120px, 1fr) minmax(90px, 1.4fr);
+  }
+
+  .uptime-row .uptime-checked {
+    display: none;
   }
 
   .uptime-method-list {
@@ -1142,6 +1478,23 @@ dialog::backdrop {
   .menu,
   .menu-btn {
     width: 100%;
+  }
+
+  .dashboard-switch {
+    width: 100%;
+  }
+
+  .dashboard-switch .menu-btn {
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .dashboard-split .uptime-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-split .uptime-row .uptime-bar {
+    display: none;
   }
 
   .topbar-actions,
@@ -1166,6 +1519,7 @@ dialog::backdrop {
   .method-row,
   .catalog-form,
   .catalog-form-grouped,
+  .discover-range-row,
   .discover-form-row,
   .discover-type-grid {
     grid-template-columns: 1fr;

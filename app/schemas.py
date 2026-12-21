@@ -124,6 +124,7 @@ DiscoverCategory = Literal[
     "access_point",
     "firewall",
     "computer",
+    "vm",
     "phone",
     "iot",
     "other",
@@ -135,6 +136,7 @@ class DiscoverRequest(BaseModel):
     device_types: list[DiscoverCategory] = Field(min_length=1)
     use_controller: bool = False
     integration: str = Field(default="", max_length=40)
+    networks: list[str] = Field(default_factory=list)
 
     @field_validator("integration")
     @classmethod
@@ -148,6 +150,16 @@ class DiscoverRequest(BaseModel):
         if not stripped:
             raise ValueError("must not be empty")
         return stripped
+
+    @field_validator("networks")
+    @classmethod
+    def strip_networks(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in value:
+            text = str(item or "").strip()
+            if text and text not in cleaned:
+                cleaned.append(text)
+        return cleaned
 
     @field_validator("device_types")
     @classmethod
@@ -169,16 +181,47 @@ class DiscoverListedDevice(BaseModel):
     model: str = ""
     source_node: str = ""
     source_id: str = ""
+    category: str = ""
+    tags: list[str] = Field(default_factory=list)
+    connection_methods: list[ConnectionMethod] = Field(default_factory=list)
     added: bool = False
+    in_inventory: bool = False
 
 
 class DiscoverResult(BaseModel):
     scanned: int
     found: int
-    added: list[HostRead]
-    skipped: list[str]
+    added: list[HostRead] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
     listed: list[DiscoverListedDevice] = Field(default_factory=list)
     warning: str = ""
+
+
+class DiscoverImportDevice(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=120)
+    device_type: str = Field(min_length=1, max_length=80)
+    model: str = Field(default="", max_length=120)
+    ip_or_hostname: str = Field(min_length=1, max_length=255)
+    tags: list[str] = Field(default_factory=list)
+    connection_methods: list[ConnectionMethod] = Field(default_factory=list)
+    source_node: str = Field(default="", max_length=120)
+    source_id: str = Field(default="", max_length=80)
+    category: str = Field(default="", max_length=40)
+
+    @field_validator("name", "location", "device_type", "model", "ip_or_hostname", "source_node", "source_id", "category")
+    @classmethod
+    def strip_import_fields(cls, value: str) -> str:
+        return value.strip()
+
+
+class DiscoverImportRequest(BaseModel):
+    devices: list[DiscoverImportDevice] = Field(min_length=1)
+
+
+class DiscoverImportResult(BaseModel):
+    added: list[HostRead] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
 
 
 class ControllerSettingsWrite(BaseModel):
