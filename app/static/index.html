@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-device-jump" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-sticky-screens" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -163,24 +163,26 @@
     </section>
 
     <section id="view-config" class="view" hidden>
-      <div class="view-toolbar">
-        <div>
-          <h2>Config</h2>
-          <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
+      <div class="config-sticky">
+        <div class="view-toolbar">
+          <div>
+            <h2>Config</h2>
+            <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
+          </div>
+          <div class="toolbar-group" id="config-view-actions">
+            <button type="button" class="btn primary" id="save-view-btn">Save view</button>
+          </div>
         </div>
-        <div class="toolbar-group" id="config-view-actions">
-          <button type="button" class="btn primary" id="save-view-btn">Save view</button>
-        </div>
-      </div>
 
-      <nav class="submenu" id="config-submenu" aria-label="Config">
-        <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
-        <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
-        <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
-        <button type="button" class="menu-btn" data-config-view="users">Users</button>
-        <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
-        <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
-      </nav>
+        <nav class="submenu" id="config-submenu" aria-label="Config">
+          <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
+          <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>
+          <button type="button" class="menu-btn" data-config-view="devices">Devices</button>
+          <button type="button" class="menu-btn" data-config-view="users">Users</button>
+          <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
+          <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
+        </nav>
+      </div>
 
       <section id="config-panel-locations" class="config-card catalog-panel">
         <h3>Locations</h3>

@@ -1057,6 +1057,45 @@ h1 {
   margin-bottom: 20px;
 }
 
+body:not(.logged-out) .topbar,
+body.view-dashboard #view-dashboard .dashboard-toolbar,
+body.view-devices #view-devices .toolbar,
+body.view-config #view-config .config-sticky {
+  position: sticky;
+  z-index: 20;
+  background:
+    radial-gradient(circle at top left, rgba(76, 194, 255, 0.12), transparent 32%),
+    var(--bg);
+}
+
+body:not(.logged-out) .topbar {
+  top: 0;
+  z-index: 21;
+  margin-bottom: 0;
+  padding-bottom: 12px;
+}
+
+body.view-dashboard #view-dashboard .dashboard-toolbar,
+body.view-devices #view-devices .toolbar,
+body.view-config #view-config .config-sticky {
+  top: var(--sticky-topbar-height, 88px);
+  padding: 8px 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+body.view-config #view-config .config-sticky .view-toolbar {
+  margin-bottom: 12px;
+}
+
+body.view-config #view-config .config-sticky .submenu {
+  margin-bottom: 0;
+}
+
+body.view-devices .card {
+  scroll-margin-top: calc(var(--sticky-topbar-height, 88px) + 88px);
+}
+
 .search {
   flex: 1 1 240px;
 }

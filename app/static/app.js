@@ -138,7 +138,7 @@ function showAuthCard(id) {
 
 function showLoggedOut(setupRequired = false) {
   document.body.classList.add("logged-out");
-  document.body.classList.remove("role-view", "role-admin");
+  document.body.classList.remove("role-view", "role-admin", "view-dashboard", "view-devices", "view-config");
   state.username = "";
   state.role = "admin";
   state.userId = null;
@@ -504,6 +504,12 @@ function openDashboardDevice(hostId) {
   if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+function syncStickyOffset() {
+  const topbar = document.querySelector(".topbar");
+  const height = topbar ? Math.ceil(topbar.getBoundingClientRect().height) : 0;
+  document.documentElement.style.setProperty("--sticky-topbar-height", `${height}px`);
+}
+
 function setView(view) {
   if (!isAdmin() && view === "devices") {
     view = "dashboard";
@@ -518,6 +524,10 @@ function setView(view) {
   document.getElementById("view-dashboard").hidden = view !== "dashboard";
   document.getElementById("view-devices").hidden = view !== "devices";
   document.getElementById("view-config").hidden = view !== "config";
+  document.body.classList.toggle("view-dashboard", view === "dashboard");
+  document.body.classList.toggle("view-devices", view === "devices");
+  document.body.classList.toggle("view-config", view === "config");
+  syncStickyOffset();
   const topbarUptime = document.getElementById("topbar-uptime");
   if (topbarUptime) topbarUptime.hidden = view !== "dashboard";
   if (view !== "devices") state.highlightedDeviceId = null;
@@ -2886,4 +2896,5 @@ setAddDeviceFormVisible(false);
 setIntegrationFormVisible(false);
 setConfigView("locations");
 setView("dashboard");
+window.addEventListener("resize", syncStickyOffset);
 boot();
