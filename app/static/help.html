@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Homelab Monitor User Guide</title>
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-help" />
+    <link rel="stylesheet" href="/static/help.css?v=20261221-help" />
+  </head>
+  <body class="help-page">
+    <header class="help-topbar">
+      <div>
+        <p class="eyebrow">Local inventory</p>
+        <h1>Homelab Monitor</h1>
+        <p class="muted">User guide</p>
+      </div>
+      <a class="btn primary" href="/">Back to app</a>
+    </header>
+
+    <div class="help-layout">
+      <nav class="help-toc" aria-label="Guide contents">
+        <p class="help-toc-title">Contents</p>
+        <a href="#getting-started">Getting started</a>
+        <a href="#sign-in">Sign in and passwords</a>
+        <a href="#roles">Roles</a>
+        <a href="#save-view">Save view</a>
+        <a href="#dashboard">Dashboard</a>
+        <a href="#devices">Devices</a>
+        <a href="#config">Config</a>
+        <a href="#locations">Locations</a>
+        <a href="#device-types">Device types</a>
+        <a href="#config-devices">Config Devices</a>
+        <a href="#users">Users</a>
+        <a href="#integrations">Integrations</a>
+        <a href="#discover">Discover</a>
+        <a href="#status">Status and checks</a>
+      </nav>
+
+      <article class="help-content">
+        <section id="getting-started">
+          <h2>Getting started</h2>
+          <p>Homelab Monitor is a local web app for keeping an inventory of homelab devices, grouping them by location and device type, and checking whether those devices are up.</p>
+          <p>Open the app in a browser on this machine at <code>http://127.0.0.1:8000</code>. From another computer on the same network, use the host address, for example <code>http://192.168.1.251:8000</code>.</p>
+          <p>The first visit asks you to create the first account. That account is an Admin. After that, the app shows a sign-in screen.</p>
+        </section>
+
+        <section id="sign-in">
+          <h2>Sign in and passwords</h2>
+          <p>Sign in with your username and password. Usernames are 3 to 40 letters, numbers, dots, underscores, or hyphens. Passwords must be at least 8 characters.</p>
+          <p>When an account is created, the app shows a recovery code once. Save that code. It is the only way to reset a forgotten password.</p>
+          <p>If you forget a password, choose <strong>Forgot password</strong> under the password field. Enter the username, recovery code, and a new password. A new recovery code is issued after a reset. Save that new code.</p>
+          <p>The signed-in name appears above <strong>Log out</strong> as <code>User:</code> followed by the username. Use <strong>Log out</strong> to end the session.</p>
+        </section>
+
+        <section id="roles">
+          <h2>Roles</h2>
+          <p><strong>Admin</strong> can use every screen: Dashboard, Devices, and Config. Admins can add and edit inventory, manage users, save integrations, and run Discover.</p>
+          <p><strong>View only</strong> can open the Dashboard and Config. On Config, a view-only account can change Dashboard layout choices and press <strong>Save view</strong>. View only cannot open Devices, run checks, or change inventory, users, integrations, or discovery.</p>
+        </section>
+
+        <section id="save-view">
+          <h2>Save view</h2>
+          <p>Layout, filters, collapsed groups, and other screen choices can be changed while you use the app. Those choices last for the current session.</p>
+          <p>To keep them for the next login, open <strong>Config</strong> and press <strong>Save view</strong> under the Config button. Save view stores the current choices from every screen on the signed-in account.</p>
+        </section>
+
+        <section id="dashboard">
+          <h2>Dashboard</h2>
+          <p>Dashboard is the home screen. The header, Uptime summary, and layout controls stay frozen at the top while the device list scrolls.</p>
+          <p><strong>Uptime</strong> sits between Homelab Monitor and the menu. The next line shows the device count in white, the up count in green, warnings in green when the count is zero or yellow and bold when it is not zero, and down in green when the count is zero or red and bold when it is not zero.</p>
+          <p>Choose a layout:</p>
+          <ul>
+            <li><strong>Cards</strong> shows location cards.</li>
+            <li><strong>Wall</strong> shows large status tiles.</li>
+            <li><strong>List</strong> shows a summary strip and one compact line per device, with the device name, percent uptime, uptime bar, and last checked time.</li>
+            <li><strong>Split</strong> shows location cards beside the selected location.</li>
+          </ul>
+          <p>Choose a view:</p>
+          <ul>
+            <li><strong>Collapsed</strong> shows location health.</li>
+            <li><strong>Detail</strong> shows one line per device.</li>
+            <li><strong>Expanded</strong> shows every connection method.</li>
+          </ul>
+          <p>Use the arrow on a location header to collapse or expand that group. If any device in a location is down or warning, the location header turns red and lists the problem device names. On Wall and Cards, a down device turns only that device red, and a warning turns only that device yellow.</p>
+          <p>If any connection method is down while another is up, the device summary turns yellow. Expand a device to hide the summary and see each connection method. A down method is shown in red.</p>
+          <p>Admins can click a device on any Dashboard layout to open that device on Devices in Detail view, with a shadow around the device box in its current status color. View-only accounts stay on the Dashboard.</p>
+          <p><strong>Expand all</strong> opens every expandable device. <strong>Check all</strong> is available to Admins and runs an immediate check of every device.</p>
+        </section>
+
+        <section id="devices">
+          <h2>Devices</h2>
+          <p>Devices is available to Admin accounts. The header and Devices toolbar stay frozen while the list scrolls.</p>
+          <p>Search by name, IP, tag, or location. Group by Location, Device type, Device group, Model, or None. Filter by All, Up, Warning, Down, or Unknown.</p>
+          <p>Devices are grouped under large bold location headers and nested by device type. Device type names are bold and larger than the surrounding text.</p>
+          <p><strong>Summary</strong> shows each type with a device count and status. <strong>Detail</strong>, or clicking a type, shows the nested devices with connection actions and per-host checks.</p>
+          <p>On a device you can check it, copy its address, edit it, or delete it. HTTP, HTTPS, and Proxmox buttons open in a new tab. Ping uses ICMP unless the target is an IP address with a port, and shows up or down plus latency. Other methods copy a connection URI to the clipboard. Use <strong>Copy</strong> on any method to copy its target.</p>
+        </section>
+
+        <section id="config">
+          <h2>Config</h2>
+          <p>Config keeps the header, the Config title and intro, Save view, and the Locations / Device types buttons frozen while the selected form scrolls. Those buttons sit directly under the divider below the Config intro.</p>
+          <p>Admins see Locations, Device types, Devices, and Users, with Integrations and Discover on the right. Only the form for the selected button is shown. Drag entries up or down to rearrange locations, device type groups, device types within a group, location groups, device types within a location, and devices within a type.</p>
+          <p>Build location and grouped device type options first, then add devices. Save API connections under Integrations before using those sources in Discover.</p>
+        </section>
+
+        <section id="locations">
+          <h2>Locations</h2>
+          <p>Add a location such as a site, rack, or room. Locations become the group headers on Dashboard, Devices, and Config Devices.</p>
+          <p>If you delete a location that is still in use, a popup asks you to reassign those devices to another saved location first.</p>
+        </section>
+
+        <section id="device-types">
+          <h2>Device types</h2>
+          <p>Device type groups sit on the left half of the screen. Device types sit on the right. Add a group first, such as Network devices, then add types such as Switch and choose the group.</p>
+          <p>Rearranging device type groups also reorders the device type headers to match. Use the arrow on a group header to collapse or expand the types in that group. Each group header is white and bold and shows the number of device types in that group, for example Network devices (3).</p>
+          <p>Discovered is kept as an internal type for unclassified imports. It is hidden from the Device types list and from device type dropdowns. The Add device form only allows saved dropdown values. Model is a free-text field.</p>
+          <p>If you delete a group or device type that is still in use, a popup asks you to reassign those types or devices first.</p>
+        </section>
+
+        <section id="config-devices">
+          <h2>Config Devices</h2>
+          <p>Use Config Devices to add, edit, and delete machines. Press <strong>+ Add device</strong> to show the add form. Location and device type must already exist in Config. Model and tags can be typed freely. Tags are comma separated.</p>
+          <p>Each device can have one or more connection methods: SSH, HTTPS, HTTP, Proxmox, RDP, VNC, SMB, Ping, or Other. Each method has a target and a polling time in seconds. Hover the polling field to see that unit.</p>
+          <p>Saved devices are grouped by location, then by device type. Use the arrow on a location or device type header to collapse or expand that group. Collapsed headers still show the item count. A device whose type is still Discovered is shown in red until that type is changed.</p>
+          <p>Changing a host address or connection methods clears the previous check result.</p>
+        </section>
+
+        <section id="users">
+          <h2>Users</h2>
+          <p>Admins manage accounts under Config → Users. The user list is at the top. <strong>Add users</strong> opens a window for username, password, and role. After a user is created, the recovery code appears on the Users screen. Save that code. It is cleared when you leave the Users screen.</p>
+          <p>Select one user to change that account’s password or delete the account. <strong>Change password</strong> does not require the current password. <strong>Delete user</strong> sits beside Change password and asks for confirmation.</p>
+          <p>The signed-in account and the last admin account cannot be deleted. Deleting a user removes that account from the database, including sessions and saved view settings.</p>
+        </section>
+
+        <section id="integrations">
+          <h2>Integrations</h2>
+          <p>Use Integrations to save API connections for network controllers, platforms, and cloud monitoring.</p>
+          <ul>
+            <li>Network controllers: Aruba Central, Cambium cnMaestro, Cisco Catalyst Center, Cisco Meraki, ExtremeCloud IQ, Fortinet, Juniper Mist, MikroTik, Ruckus, TP-Link Omada, and Ubiquiti UniFi.</li>
+            <li>Platforms: Proxmox VE, Nutanix, and VMware vSphere.</li>
+            <li>Cloud monitoring: Datadog and Grafana Cloud.</li>
+          </ul>
+          <p>Saved connections appear as cards grouped by category. <strong>+ Add integration</strong> opens the provider form. <strong>How to connect your API</strong> opens that provider’s official documentation. <strong>Test connection</strong> checks the saved API. <strong>Show saved API keys</strong> lists every saved key, token, client secret, and password.</p>
+        </section>
+
+        <section id="discover">
+          <h2>Discover</h2>
+          <p>Use Discover to import devices. Choose a location, a source, and the device types to import. Source starts on Select… so Discover does not query the firewall until a source is chosen.</p>
+          <p>The source can be a local network scan or a saved network or platform integration. Cloud monitoring connections stay on Integrations and are not used as discovery sources.</p>
+          <p>When Local network scan is selected, Discover queries DHCP scopes from every saved firewall integration that can provide them, including UniFi, Fortinet, MikroTik, Meraki, and Omada, and fills the IP range fields with those CIDR networks. Use <strong>+</strong> to add another range. Fetch requires at least one CIDR range and scans only those ranges.</p>
+          <p>Device types to import include Switch, Access point, Firewall, Computer, VM, Phone, IoT node, and Other. <strong>Select all</strong> checks every type. The same button becomes <strong>Clear all</strong> when every type is already selected.</p>
+          <p><strong>Fetch</strong> lists matching devices and does not add them yet. While Fetch is running, a progress notice under the button shows that the scan is still working. Fetch results show only devices that are not already in inventory.</p>
+          <p>Select the results to add, or click a result to configure its name, type, location, and connection methods first. <strong>Add selected</strong> then adds only the chosen devices under Config Devices. <strong>Clear</strong> removes the fetch results without changing inventory.</p>
+          <p>A Proxmox fetch lists each node, VM, or container with its ID and name. If the Proxmox token cannot list containers, Discover shows a warning that the token needs VM.Audit on /vms.</p>
+        </section>
+
+        <section id="status">
+          <h2>Status and checks</h2>
+          <p>The server polls each connection method on its own interval. A device is up when its checks succeed, warning when some methods fail and others succeed, and down when the device cannot be reached.</p>
+          <p><strong>Check all</strong> on Dashboard, and <strong>Check</strong> on a Devices card, run an immediate check and add a new sample to each uptime bar.</p>
+          <p>Unknown means the device has not been checked yet, or the last check did not produce a usable result.</p>
+        </section>
+      </article>
+    </div>
+  </body>
+</html>

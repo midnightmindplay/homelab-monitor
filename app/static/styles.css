@@ -83,13 +83,27 @@ body:not(.logged-out) .auth-screen {
   padding: 10px 12px;
 }
 
-.auth-link {
+.auth-link,
+.auth-help {
   justify-self: start;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--accent);
   cursor: pointer;
+  text-decoration: none;
+}
+
+.auth-help:hover,
+.auth-help:focus {
+  text-decoration: underline;
+}
+
+a.menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .auth-actions {

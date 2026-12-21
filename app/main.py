@@ -201,7 +201,7 @@ PUBLIC_API_PATHS = {
 @app.middleware("http")
 async def disable_ui_cache(request, call_next):
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if request.url.path in {"/", "/help"} or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, max-age=0"
     return response
 
@@ -209,7 +209,7 @@ async def disable_ui_cache(request, call_next):
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
-    if path == "/" or path.startswith("/static/") or path in PUBLIC_API_PATHS:
+    if path in {"/", "/help"} or path.startswith("/static/") or path in PUBLIC_API_PATHS:
         return await call_next(request)
     user = auth.user_from_request(request)
     if user is None:
@@ -396,6 +396,12 @@ def delete_user(user_id: int, request: Request) -> dict[str, bool]:
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/help")
+def help_page() -> HTMLResponse:
+    html = (STATIC_DIR / "help.html").read_text(encoding="utf-8")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/")

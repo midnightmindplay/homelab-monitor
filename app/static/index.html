@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-add-user-dialog" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-help" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -26,6 +26,7 @@
         </label>
         <p id="setup-error" class="form-error" hidden></p>
         <button type="submit" class="btn primary">Create account</button>
+        <a class="auth-help" href="/help">Help</a>
       </form>
 
       <form id="login-form" class="auth-card" hidden>
@@ -43,6 +44,7 @@
         <button type="button" class="auth-link" id="forgot-password-btn">Forgot password</button>
         <p id="login-error" class="form-error" hidden></p>
         <button type="submit" class="btn primary">Sign in</button>
+        <a class="auth-help" href="/help">Help</a>
       </form>
 
       <form id="forgot-form" class="auth-card" hidden>
@@ -70,6 +72,7 @@
           <button type="button" class="btn ghost" id="forgot-back-btn">Back to sign in</button>
           <button type="submit" class="btn primary">Reset password</button>
         </div>
+        <a class="auth-help" href="/help">Help</a>
       </form>
 
       <div id="recovery-card" class="auth-card" hidden>
@@ -102,6 +105,7 @@
             <button type="button" class="menu-btn" data-view="config">Config</button>
             <button type="button" class="btn primary" id="save-view-btn" hidden>Save view</button>
           </div>
+          <a class="menu-btn" href="/help">Help</a>
         </nav>
         <div class="session-panel">
           <span id="signed-in-user" class="signed-in-user"></span>
