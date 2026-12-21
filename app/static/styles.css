@@ -216,6 +216,24 @@ select {
   align-items: center;
 }
 
+.topbar-brand {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.topbar-config {
+  margin-top: 10px;
+  max-width: 52rem;
+}
+
+.topbar-config h2 {
+  font-size: 1.05rem;
+}
+
+.topbar-config p {
+  margin-top: 4px;
+}
+
 .topbar-uptime {
   text-align: center;
   flex: 1 1 220px;
@@ -276,6 +294,13 @@ select {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.config-menu {
+  display: grid;
+  justify-items: stretch;
+  gap: 6px;
 }
 
 .menu-btn {
@@ -306,6 +331,9 @@ select {
 #save-view-btn {
   white-space: nowrap;
   flex-shrink: 0;
+  width: 100%;
+  padding: 8px 14px;
+  border-radius: 999px;
 }
 
 .view-toolbar h2,
@@ -1075,6 +1103,11 @@ body:not(.logged-out) .topbar {
   padding-bottom: 12px;
 }
 
+body.view-config .topbar {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+
 body.view-dashboard #view-dashboard .dashboard-toolbar,
 body.view-devices #view-devices .toolbar,
 body.view-config #view-config .config-sticky {
@@ -1084,8 +1117,9 @@ body.view-config #view-config .config-sticky {
   border-bottom: 1px solid var(--line);
 }
 
-body.view-config #view-config .config-sticky .view-toolbar {
-  margin-bottom: 12px;
+body.view-config #view-config .config-sticky {
+  border-bottom: 0;
+  padding-top: 12px;
 }
 
 body.view-config #view-config .config-sticky .submenu {

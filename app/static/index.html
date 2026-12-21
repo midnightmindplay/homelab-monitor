@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-sticky-screens" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-config-under-title" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -82,9 +82,13 @@
     </div>
 
     <header class="topbar">
-      <div>
+      <div class="topbar-brand">
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
+        <div class="topbar-config" id="topbar-config" hidden>
+          <h2>Config</h2>
+          <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
+        </div>
       </div>
       <div class="topbar-uptime" id="topbar-uptime">
         <h2>Uptime</h2>
@@ -94,7 +98,10 @@
         <nav class="menu" aria-label="Main">
           <button type="button" class="menu-btn active" data-view="dashboard">Dashboard</button>
           <button type="button" class="menu-btn" data-view="devices">Devices</button>
-          <button type="button" class="menu-btn" data-view="config">Config</button>
+          <div class="config-menu">
+            <button type="button" class="menu-btn" data-view="config">Config</button>
+            <button type="button" class="btn primary" id="save-view-btn" hidden>Save view</button>
+          </div>
         </nav>
         <div class="session-panel">
           <span id="signed-in-user" class="signed-in-user"></span>
@@ -164,16 +171,6 @@
 
     <section id="view-config" class="view" hidden>
       <div class="config-sticky">
-        <div class="view-toolbar">
-          <div>
-            <h2>Config</h2>
-            <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
-          </div>
-          <div class="toolbar-group" id="config-view-actions">
-            <button type="button" class="btn primary" id="save-view-btn">Save view</button>
-          </div>
-        </div>
-
         <nav class="submenu" id="config-submenu" aria-label="Config">
           <button type="button" class="menu-btn active" data-config-view="locations">Locations</button>
           <button type="button" class="menu-btn" data-config-view="device-types">Device types</button>

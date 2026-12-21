@@ -527,6 +527,10 @@ function setView(view) {
   document.body.classList.toggle("view-dashboard", view === "dashboard");
   document.body.classList.toggle("view-devices", view === "devices");
   document.body.classList.toggle("view-config", view === "config");
+  const saveViewBtn = document.getElementById("save-view-btn");
+  if (saveViewBtn) saveViewBtn.hidden = view !== "config";
+  const topbarConfig = document.getElementById("topbar-config");
+  if (topbarConfig) topbarConfig.hidden = view !== "config";
   syncStickyOffset();
   const topbarUptime = document.getElementById("topbar-uptime");
   if (topbarUptime) topbarUptime.hidden = view !== "dashboard";
