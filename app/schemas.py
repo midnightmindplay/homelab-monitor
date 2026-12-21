@@ -347,5 +347,64 @@ class MetaResponse(BaseModel):
     connection_types: list[str]
 
 
+class AuthStatus(BaseModel):
+    setup_required: bool
+    authenticated: bool
+    username: str | None = None
+    role: str | None = None
+    view_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class SetupRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class ForgotPasswordRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    recovery_code: str = Field(min_length=1, max_length=40)
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class CreateUserRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+    role: str = Field(default="view", max_length=20)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(default="", max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class AdminPasswordRequest(BaseModel):
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class ViewConfigRequest(BaseModel):
+    view_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class UserRead(BaseModel):
+    id: int
+    username: str
+    role: str
+    view_config: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+    updated_at: str
+
+
+class AuthResult(BaseModel):
+    username: str
+    role: str | None = None
+    recovery_code: str | None = None
+    view_config: dict[str, Any] = Field(default_factory=dict)
+
+
 def host_to_write_dict(host: HostWrite) -> dict[str, Any]:
     return host.model_dump()

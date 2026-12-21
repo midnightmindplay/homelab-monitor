@@ -23,6 +23,14 @@ const state = {
   dashboardLocation: "",
   discoverDhcpLoaded: false,
   discoverConfigureIndex: null,
+  username: "",
+  role: "admin",
+  userId: null,
+  users: [],
+  selectedUserId: null,
+  viewEditing: false,
+  viewSnapshot: null,
+  refreshTimer: null,
 };
 
 const board = document.getElementById("host-board");
@@ -88,6 +96,7 @@ function stopDiscoverProgress() {
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
@@ -105,9 +114,204 @@ async function api(path, options = {}) {
     const error = new Error(message);
     error.status = response.status;
     error.detail = detail;
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      showLoggedOut();
+    }
     throw error;
   }
   return data;
+}
+
+function setAuthError(id, message) {
+  const errorEl = document.getElementById(id);
+  if (!errorEl) return;
+  errorEl.hidden = !message;
+  errorEl.textContent = message || "";
+}
+
+function showAuthCard(id) {
+  ["setup-form", "login-form", "forgot-form", "recovery-card"].forEach((cardId) => {
+    const card = document.getElementById(cardId);
+    if (card) card.hidden = cardId !== id;
+  });
+}
+
+function showLoggedOut(setupRequired = false) {
+  document.body.classList.add("logged-out");
+  document.body.classList.remove("role-view", "role-admin", "view-editing");
+  state.username = "";
+  state.role = "admin";
+  state.userId = null;
+  state.viewEditing = false;
+  document.getElementById("signed-in-user").textContent = "";
+  if (state.refreshTimer) {
+    window.clearInterval(state.refreshTimer);
+    state.refreshTimer = null;
+  }
+  showAuthCard(setupRequired ? "setup-form" : "login-form");
+}
+
+function showRecoveryCode(code) {
+  document.getElementById("recovery-code-value").textContent = code;
+  document.body.classList.add("logged-out");
+  showAuthCard("recovery-card");
+}
+
+function isAdmin() {
+  return state.role === "admin";
+}
+
+function canEditView() {
+  return state.viewEditing;
+}
+
+function currentViewConfig() {
+  return {
+    view: state.view,
+    configView: state.configView,
+    devicesView: state.devicesView,
+    groupBy: state.groupBy,
+    statusFilter: state.statusFilter,
+    dashboardLayout: state.dashboardLayout,
+    dashboardMode: state.dashboardMode,
+    dashboardLocation: state.dashboardLocation,
+    collapsedDashboardLocations: [...state.collapsedDashboardLocations],
+    collapsedConfigGroups: [...state.collapsedConfigGroups],
+    collapsedConfigLocations: [...state.collapsedConfigLocations],
+    collapsedConfigDeviceTypes: [...state.collapsedConfigDeviceTypes],
+    expandedDeviceTypes: [...state.expandedDeviceTypes],
+  };
+}
+
+function applyViewConfig(config) {
+  const saved = config || {};
+  state.dashboardLayout = saved.dashboardLayout || "list";
+  state.dashboardMode = saved.dashboardMode || "detail";
+  state.dashboardLocation = saved.dashboardLocation || "";
+  state.devicesView = saved.devicesView || "summary";
+  state.groupBy = saved.groupBy || "location";
+  state.statusFilter = saved.statusFilter || "all";
+  state.collapsedDashboardLocations = new Set(saved.collapsedDashboardLocations || []);
+  state.collapsedConfigGroups = new Set(saved.collapsedConfigGroups || []);
+  state.collapsedConfigLocations = new Set(saved.collapsedConfigLocations || []);
+  state.collapsedConfigDeviceTypes = new Set(saved.collapsedConfigDeviceTypes || []);
+  state.expandedDeviceTypes = new Set(saved.expandedDeviceTypes || []);
+  const groupBy = document.getElementById("group-by");
+  const statusFilter = document.getElementById("status-filter");
+  if (groupBy) groupBy.value = state.groupBy;
+  if (statusFilter) statusFilter.value = state.statusFilter;
+  if (isAdmin() && saved.configView) {
+    state.configView = saved.configView;
+  }
+  const savedView = saved.view || "dashboard";
+  const nextView = !isAdmin() && savedView === "devices" ? "dashboard" : savedView;
+  setView(nextView);
+}
+
+function setViewEditing(editing) {
+  state.viewEditing = Boolean(editing);
+  document.body.classList.toggle("view-editing", state.viewEditing);
+  document.getElementById("edit-view-btn").hidden = state.viewEditing;
+  document.getElementById("save-view-btn").hidden = !state.viewEditing;
+  document.getElementById("cancel-view-btn").hidden = !state.viewEditing;
+}
+
+function applyRoleChrome() {
+  document.body.classList.toggle("role-view", !isAdmin());
+  document.body.classList.toggle("role-admin", isAdmin());
+  const checkAll = document.getElementById("check-all-btn");
+  if (checkAll) checkAll.hidden = !isAdmin();
+  const intro = document.getElementById("config-intro");
+  if (intro) {
+    intro.textContent = isAdmin()
+      ? "Build location and grouped device type options first, then add devices. Save API connections under Integrations."
+      : "Press Edit view to change the dashboard layout and view for this account.";
+  }
+  if (!isAdmin() && state.view === "devices") {
+    setView("dashboard");
+  }
+}
+
+async function enterApp(username) {
+  const me = await api("/api/auth/me");
+  state.username = me.username || username || "";
+  state.role = me.role || "admin";
+  state.userId = me.id;
+  document.getElementById("signed-in-user").textContent = `User: ${state.username}`;
+  document.body.classList.remove("logged-out");
+  ["setup-form", "login-form", "forgot-form", "recovery-card"].forEach((cardId) => {
+    const card = document.getElementById(cardId);
+    if (card) card.hidden = true;
+  });
+  setViewEditing(false);
+  applyRoleChrome();
+  applyViewConfig(me.view_config || {});
+  await refresh();
+  if (!state.refreshTimer) {
+    state.refreshTimer = window.setInterval(() => {
+      if (dragSession || document.body.classList.contains("logged-out")) return;
+      refresh().catch(() => {});
+    }, 5000);
+  }
+}
+
+async function boot() {
+  try {
+    const status = await api("/api/auth/status");
+    if (status.authenticated) {
+      await enterApp(status.username);
+      return;
+    }
+    showLoggedOut(status.setup_required);
+  } catch (error) {
+    showLoggedOut(false);
+    setAuthError("login-error", error.message);
+  }
+}
+
+function passwordsMatch(password, confirm, errorId) {
+  if (password !== confirm) {
+    setAuthError(errorId, "Passwords do not match");
+    return false;
+  }
+  return true;
+}
+
+function selectedUser() {
+  return state.users.find((user) => user.id === state.selectedUserId) || null;
+}
+
+function syncPasswordForm() {
+  const user = selectedUser();
+  const label = document.getElementById("change-password-user");
+  const button = document.getElementById("change-password-btn");
+  if (label) {
+    label.textContent = user ? `Changing password for ${user.username}` : "Select a user first.";
+  }
+  if (button) button.disabled = !user;
+}
+
+async function loadUsers() {
+  state.users = await api("/api/users");
+  if (state.selectedUserId && !state.users.some((user) => user.id === state.selectedUserId)) {
+    state.selectedUserId = null;
+  }
+  const list = document.getElementById("user-list");
+  if (!list) return;
+  list.innerHTML = state.users
+    .map(
+      (user) => `
+        <div class="user-row${user.id === state.selectedUserId ? " selected" : ""}" data-user-id="${user.id}">
+          <label>
+            <input type="radio" name="selected-user" value="${user.id}" ${user.id === state.selectedUserId ? "checked" : ""} />
+            <strong>${escapeHtml(user.username)}</strong>
+          </label>
+          <span class="muted">${user.role === "admin" ? "Admin" : "View only"}</span>
+        </div>
+      `
+    )
+    .join("");
+  syncPasswordForm();
 }
 
 function connectionHref(method) {
@@ -281,6 +485,9 @@ function syncDashboardExpandButton() {
 }
 
 function setView(view) {
+  if (!isAdmin() && view === "devices") {
+    view = "dashboard";
+  }
   state.view = view;
   document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
@@ -735,6 +942,7 @@ function setConfigView(view) {
   document.getElementById("config-panel-integrations").hidden = view !== "integrations";
   document.getElementById("config-panel-discover").hidden = view !== "discover";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
+  document.getElementById("config-panel-users").hidden = view !== "users";
   if (view !== "devices") {
     setAddDeviceFormVisible(false);
   }
@@ -747,6 +955,9 @@ function setConfigView(view) {
   if (view === "discover") {
     fillDiscoverSources();
     renderDiscoverResults();
+  }
+  if (view === "users" && isAdmin()) {
+    loadUsers().catch((error) => showToast(error.message));
   }
 }
 
@@ -1188,21 +1399,30 @@ function discoverResultKey(host, index) {
   return `${host.ip_or_hostname}::${index}`;
 }
 
+function inventoryAddresses() {
+  return new Set((state.hosts || []).map((host) => host.ip_or_hostname));
+}
+
+function isDiscoverResultVisible(host) {
+  if (!host || host.added || host.in_inventory) return false;
+  return !inventoryAddresses().has(host.ip_or_hostname);
+}
+
+function visibleDiscoverResults() {
+  return (state.lastDiscover?.listed || [])
+    .map((host, index) => ({ host, index }))
+    .filter(({ host }) => isDiscoverResultVisible(host));
+}
+
 function renderDiscoverDevice(host, index) {
-  const locked = Boolean(host.added || host.in_inventory);
-  const status = host.added ? "Added" : host.in_inventory ? "Already in inventory" : "Click to configure";
   return `
-    <article class="discover-result-row${locked ? "" : " selectable"}" data-discover-result="${index}">
-      ${
-        locked
-          ? `<span></span>`
-          : `<input type="checkbox" data-discover-select="${index}" ${host.selected ? "checked" : ""} aria-label="Select ${escapeHtml(host.name)}" />`
-      }
+    <article class="discover-result-row selectable" data-discover-result="${index}">
+      <input type="checkbox" data-discover-select="${index}" ${host.selected ? "checked" : ""} aria-label="Select ${escapeHtml(host.name)}" />
       <div class="discover-result-main">
         <strong>${escapeHtml(host.name)}</strong>
         <div class="muted">${escapeHtml(discoverIdentityLine(host))}</div>
       </div>
-      <span class="muted">${escapeHtml(status)}</span>
+      <span class="muted">Click to configure</span>
     </article>
   `;
 }
@@ -1226,27 +1446,31 @@ function renderDiscoverResults() {
     if (clearButton) clearButton.hidden = true;
     return;
   }
-  const listed = last.listed || [];
-  const addable = listed.filter((host) => !host.added && !host.in_inventory);
-  const selected = addable.filter((host) => host.selected);
-  summary.textContent = listed.length
-    ? `Last fetch found ${listed.length} device${listed.length === 1 ? "" : "s"}. Select the ones to add, or click a result to configure it first.`
-    : "The last fetch did not find any matching devices.";
+  const visible = visibleDiscoverResults();
+  const selected = visible.filter(({ host }) => host.selected);
+  const skipped = (last.skipped || []).length;
+  if (visible.length) {
+    summary.textContent = `Last fetch found ${visible.length} new device${visible.length === 1 ? "" : "s"}. Select the ones to add, or click a result to configure it first.`;
+  } else if (skipped) {
+    summary.textContent = "The last fetch found no new devices. Matching devices are already in inventory.";
+  } else {
+    summary.textContent = "The last fetch did not find any matching devices.";
+  }
   warning.hidden = !last.warning;
   warning.textContent = last.warning || "";
   const addButton = document.getElementById("discover-add-selected-btn");
   const clearButton = document.getElementById("discover-clear-results-btn");
   if (addButton) {
-    addButton.hidden = addable.length === 0;
+    addButton.hidden = visible.length === 0;
     addButton.disabled = selected.length === 0;
     addButton.textContent = selected.length ? `Add selected (${selected.length})` : "Add selected";
   }
   if (clearButton) {
     clearButton.hidden = false;
   }
-  list.innerHTML = listed.length
-    ? listed.map((host, index) => renderDiscoverDevice(host, index)).join("")
-    : `<p class="muted">No devices to list from the last fetch.</p>`;
+  list.innerHTML = visible.length
+    ? visible.map(({ host, index }) => renderDiscoverDevice(host, index)).join("")
+    : `<p class="muted">No new devices to list from the last fetch.</p>`;
 }
 
 function render() {
@@ -1393,6 +1617,18 @@ function readConfigForm() {
 }
 
 async function refresh() {
+  if (!isAdmin()) {
+    const [hosts, meta, catalogs] = await Promise.all([
+      api("/api/hosts"),
+      api("/api/meta"),
+      api("/api/catalogs"),
+    ]);
+    state.hosts = hosts;
+    state.meta = meta;
+    state.catalogs = catalogs;
+    render();
+    return;
+  }
   const [hosts, meta, catalogs, controller, discovery, integrations] = await Promise.all([
     api("/api/hosts"),
     api("/api/meta"),
@@ -1431,6 +1667,7 @@ async function handleHostAction(event) {
   if (!button) return;
   const action = button.dataset.action;
   if (action === "toggle-device-type") {
+    if (!canEditView()) return;
     const key = button.dataset.typeKey;
     if (state.devicesView === "detail") {
       state.devicesView = "summary";
@@ -1681,6 +1918,9 @@ document.getElementById("view-config").addEventListener("dragend", async () => {
 });
 
 document.getElementById("view-config").addEventListener("click", (event) => {
+  if (!canEditView() && event.target.closest("[data-collapse-location], [data-collapse-config-type], [data-collapse-group]")) {
+    return;
+  }
   const locationButton = event.target.closest("[data-collapse-location]");
   if (locationButton) {
     const location = locationButton.dataset.collapseLocation;
@@ -1881,28 +2121,34 @@ bindMethodList(methodsList, "field-ip");
 bindMethodList(configMethodsList, "config-ip");
 
 document.getElementById("search-input").addEventListener("input", (event) => {
+  if (!canEditView()) return;
   state.query = event.target.value;
   render();
 });
 document.getElementById("group-by").addEventListener("change", (event) => {
+  if (!canEditView()) return;
   state.groupBy = event.target.value;
   render();
 });
 document.getElementById("status-filter").addEventListener("change", (event) => {
+  if (!canEditView()) return;
   state.statusFilter = event.target.value;
   render();
 });
 document.getElementById("devices-summary-btn").addEventListener("click", () => {
+  if (!canEditView()) return;
   state.devicesView = "summary";
   state.expandedDeviceTypes.clear();
   renderDevices();
 });
 document.getElementById("devices-detail-btn").addEventListener("click", () => {
+  if (!canEditView()) return;
   state.devicesView = "detail";
   renderDevices();
 });
 
 dashboardList.addEventListener("click", (event) => {
+  if (!canEditView()) return;
   const locationButton = event.target.closest("button[data-collapse-dashboard-location]");
   if (locationButton) {
     const location = locationButton.dataset.collapseDashboardLocation;
@@ -1951,12 +2197,14 @@ dashboardList.addEventListener("click", (event) => {
 });
 document.querySelectorAll("[data-dashboard-layout]").forEach((button) => {
   button.addEventListener("click", () => {
+    if (!canEditView()) return;
     state.dashboardLayout = button.dataset.dashboardLayout;
     renderDashboard();
   });
 });
 document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
   button.addEventListener("click", () => {
+    if (!canEditView()) return;
     state.dashboardMode = button.dataset.dashboardMode;
     if (state.dashboardMode === "expanded") {
       state.expandedHosts = new Set(state.hosts.filter(dashboardExpandable).map((host) => host.id));
@@ -1968,6 +2216,7 @@ document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
   });
 });
 document.getElementById("dashboard-expand-btn").addEventListener("click", () => {
+  if (!canEditView()) return;
   if (state.dashboardMode === "expanded") {
     state.dashboardMode = "detail";
     state.expandedHosts = new Set();
@@ -2341,7 +2590,11 @@ discoverForm.addEventListener("submit", async (event) => {
     };
     await refresh();
     renderDiscoverResults();
-    showToast(`Found ${result.listed.length} device${result.listed.length === 1 ? "" : "s"}`);
+    showToast(
+      result.listed.length
+        ? `Found ${result.listed.length} new device${result.listed.length === 1 ? "" : "s"}`
+        : "No new devices found"
+    );
   } catch (error) {
     errorEl.hidden = false;
     errorEl.textContent = error.message;
@@ -2367,7 +2620,7 @@ document.getElementById("discover-results-list").addEventListener("click", (even
   if (!row) return;
   const index = Number(row.dataset.discoverResult);
   const host = state.lastDiscover?.listed?.[index];
-  if (!host || host.added || host.in_inventory) return;
+  if (!isDiscoverResultVisible(host)) return;
   openDialog(host, { discoverIndex: index });
 });
 document.getElementById("discover-results-list").addEventListener("change", (event) => {
@@ -2386,7 +2639,7 @@ document.getElementById("discover-clear-results-btn").addEventListener("click", 
 document.getElementById("discover-add-selected-btn").addEventListener("click", async () => {
   const button = document.getElementById("discover-add-selected-btn");
   const listed = state.lastDiscover?.listed || [];
-  const selected = listed.filter((host) => host.selected && !host.added && !host.in_inventory);
+  const selected = listed.filter((host) => host.selected && isDiscoverResultVisible(host));
   if (!selected.length) {
     showToast("Select at least one device to add");
     return;
@@ -2412,15 +2665,10 @@ document.getElementById("discover-add-selected-btn").addEventListener("click", a
     });
     const addedAddresses = new Set((result.added || []).map((host) => host.ip_or_hostname));
     const skipped = new Set(result.skipped || []);
-    state.lastDiscover.listed = listed.map((host) => {
-      if (addedAddresses.has(host.ip_or_hostname)) {
-        return { ...host, added: true, selected: false };
-      }
-      if (skipped.has(host.ip_or_hostname)) {
-        return { ...host, in_inventory: true, selected: false };
-      }
-      return host;
-    });
+    state.lastDiscover.listed = listed.filter(
+      (host) => !addedAddresses.has(host.ip_or_hostname) && !skipped.has(host.ip_or_hostname)
+    );
+    state.lastDiscover.skipped = [...new Set([...(state.lastDiscover.skipped || []), ...addedAddresses, ...skipped])];
     await refresh();
     renderDiscoverResults();
     showToast(`Added ${result.added.length} device${result.added.length === 1 ? "" : "s"}`);
@@ -2445,15 +2693,198 @@ document.getElementById("delete-host-btn").addEventListener("click", async () =>
   }
 });
 
+document.getElementById("setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const password = document.getElementById("setup-password").value;
+  if (!passwordsMatch(password, document.getElementById("setup-password-confirm").value, "setup-error")) return;
+  setAuthError("setup-error", "");
+  try {
+    const result = await api("/api/auth/setup", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("setup-username").value.trim(),
+        password,
+      }),
+    });
+    state.username = result.username;
+    showRecoveryCode(result.recovery_code);
+  } catch (error) {
+    setAuthError("setup-error", error.message);
+  }
+});
+
+document.getElementById("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setAuthError("login-error", "");
+  try {
+    const result = await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("login-username").value.trim(),
+        password: document.getElementById("login-password").value,
+      }),
+    });
+    document.getElementById("login-form").reset();
+    await enterApp(result.username);
+  } catch (error) {
+    setAuthError("login-error", error.message);
+  }
+});
+
+document.getElementById("forgot-password-btn").addEventListener("click", () => {
+  document.getElementById("forgot-username").value = document.getElementById("login-username").value;
+  setAuthError("forgot-error", "");
+  showAuthCard("forgot-form");
+});
+
+document.getElementById("forgot-back-btn").addEventListener("click", () => {
+  setAuthError("login-error", "");
+  showAuthCard("login-form");
+});
+
+document.getElementById("forgot-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const password = document.getElementById("forgot-password").value;
+  if (!passwordsMatch(password, document.getElementById("forgot-password-confirm").value, "forgot-error")) return;
+  setAuthError("forgot-error", "");
+  try {
+    const result = await api("/api/auth/forgot", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("forgot-username").value.trim(),
+        recovery_code: document.getElementById("forgot-recovery").value.trim(),
+        new_password: password,
+      }),
+    });
+    state.username = result.username;
+    document.getElementById("forgot-form").reset();
+    showRecoveryCode(result.recovery_code);
+  } catch (error) {
+    setAuthError("forgot-error", error.message);
+  }
+});
+
+document.getElementById("recovery-continue-btn").addEventListener("click", async () => {
+  await enterApp(state.username);
+});
+
+document.getElementById("logout-btn").addEventListener("click", async () => {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch (_error) {
+    // Still return to the login screen if the session is already gone.
+  }
+  showLoggedOut(false);
+});
+
+const addUserDialog = document.getElementById("add-user-dialog");
+
+function closeAddUserDialog() {
+  addUserDialog.close();
+  document.getElementById("create-user-form").reset();
+  setAuthError("create-user-error", "");
+}
+
+document.getElementById("add-user-btn").addEventListener("click", () => {
+  document.getElementById("create-user-form").reset();
+  setAuthError("create-user-error", "");
+  addUserDialog.showModal();
+});
+document.getElementById("close-add-user-btn").addEventListener("click", closeAddUserDialog);
+document.getElementById("cancel-add-user-btn").addEventListener("click", closeAddUserDialog);
+
+document.getElementById("user-list").addEventListener("click", (event) => {
+  const row = event.target.closest("[data-user-id]");
+  if (!row) return;
+  state.selectedUserId = Number(row.dataset.userId);
+  loadUsers().catch((error) => showToast(error.message));
+});
+
+document.getElementById("create-user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const password = document.getElementById("create-user-password").value;
+  if (!passwordsMatch(password, document.getElementById("create-user-password-confirm").value, "create-user-error")) return;
+  setAuthError("create-user-error", "");
+  try {
+    const result = await api("/api/users", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("create-user-username").value.trim(),
+        password,
+        role: document.getElementById("create-user-role").value,
+      }),
+    });
+    closeAddUserDialog();
+    await loadUsers();
+    const recoveryEl = document.getElementById("create-user-recovery");
+    recoveryEl.hidden = false;
+    recoveryEl.textContent = `Save this recovery code for ${result.username}: ${result.recovery_code}`;
+    showToast("User created");
+  } catch (error) {
+    setAuthError("create-user-error", error.message);
+  }
+});
+
+document.getElementById("change-password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const user = selectedUser();
+  if (!user) {
+    setAuthError("change-password-error", "Select a user first");
+    return;
+  }
+  const password = document.getElementById("change-password-new").value;
+  if (!passwordsMatch(password, document.getElementById("change-password-confirm").value, "change-password-error")) return;
+  setAuthError("change-password-error", "");
+  try {
+    await api(`/api/users/${user.id}/password`, {
+      method: "PUT",
+      body: JSON.stringify({ new_password: password }),
+    });
+    document.getElementById("change-password-form").reset();
+    syncPasswordForm();
+    showToast(`Password changed for ${user.username}`);
+  } catch (error) {
+    setAuthError("change-password-error", error.message);
+  }
+});
+
+document.getElementById("edit-view-btn").addEventListener("click", () => {
+  state.viewSnapshot = currentViewConfig();
+  setViewEditing(true);
+  if (!isAdmin()) {
+    setView("dashboard");
+  }
+  showToast(
+    isAdmin()
+      ? "Edit view is on. Open any screen, change the layout, then save the view."
+      : "Edit view is on. Change the dashboard layout, then save the view."
+  );
+});
+
+document.getElementById("cancel-view-btn").addEventListener("click", () => {
+  if (state.viewSnapshot) applyViewConfig(state.viewSnapshot);
+  state.viewSnapshot = null;
+  setViewEditing(false);
+  render();
+});
+
+document.getElementById("save-view-btn").addEventListener("click", async () => {
+  try {
+    const saved = await api("/api/auth/view", {
+      method: "PUT",
+      body: JSON.stringify({ view_config: currentViewConfig() }),
+    });
+    state.viewSnapshot = saved.view_config || currentViewConfig();
+    setViewEditing(false);
+    showToast("View saved");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
 resetConfigForm();
 setAddDeviceFormVisible(false);
 setIntegrationFormVisible(false);
 setConfigView("locations");
 setView("dashboard");
-refresh().catch((error) => {
-  dashboardList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
-});
-window.setInterval(() => {
-  if (dragSession) return;
-  refresh().catch(() => {});
-}, 5000);
+boot();

@@ -63,6 +63,25 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    recovery_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin',
+    view_config TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 CATALOG_KINDS = ("location", "device_type", "device_type_group")
@@ -330,6 +349,8 @@ def init_db() -> None:
         _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "hosts", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "users", "role", "TEXT NOT NULL DEFAULT 'admin'")
+        _ensure_column(conn, "users", "view_config", "TEXT NOT NULL DEFAULT '{}'")
         _backfill_sort_orders(conn)
         conn.execute(
             """
@@ -1163,3 +1184,176 @@ def save_discovery_settings(vendor_id: str, fields: dict[str, Any]) -> dict[str,
             password=next_values.get("password") or None,
         )
     return public_discovery_settings()
+
+
+def _parse_view_config(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _row_to_user(row: sqlite3.Row, include_secrets: bool = False) -> dict[str, Any]:
+    keys = row.keys()
+    user = {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"] if "role" in keys and row["role"] in {"admin", "view"} else "admin",
+        "view_config": _parse_view_config(row["view_config"] if "view_config" in keys else "{}"),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if include_secrets:
+        user["password_hash"] = row["password_hash"]
+        user["recovery_hash"] = row["recovery_hash"]
+    return user
+
+
+def user_count() -> int:
+    with connect() as conn:
+        row = conn.execute("SELECT COUNT(*) AS count FROM users").fetchone()
+    return int(row["count"] if row else 0)
+
+
+def list_users() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, username, role, view_config, created_at, updated_at
+            FROM users
+            ORDER BY username COLLATE NOCASE
+            """
+        ).fetchall()
+    return [_row_to_user(row) for row in rows]
+
+
+def get_user_by_username(username: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+            (username,),
+        ).fetchone()
+    return _row_to_user(row, include_secrets=True) if row else None
+
+
+def get_user_by_id(user_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _row_to_user(row, include_secrets=True) if row else None
+
+
+def public_user(user_id: int) -> dict[str, Any] | None:
+    user = get_user_by_id(user_id)
+    if user is None:
+        return None
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "view_config": user["view_config"],
+        "created_at": user["created_at"],
+        "updated_at": user["updated_at"],
+    }
+
+
+def create_user(
+    username: str,
+    password_hash: str,
+    recovery_hash: str,
+    role: str = "admin",
+) -> dict[str, Any]:
+    now = utc_now()
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO users (username, password_hash, recovery_hash, role, view_config, created_at, updated_at)
+            VALUES (?, ?, ?, ?, '{}', ?, ?)
+            """,
+            (username, password_hash, recovery_hash, role, now, now),
+        )
+        user_id = int(cursor.lastrowid)
+    user = public_user(user_id)
+    assert user is not None
+    return user
+
+
+def save_user_view_config(user_id: int, view_config: dict[str, Any]) -> dict[str, Any] | None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+            SET view_config = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (json.dumps(view_config), utc_now(), user_id),
+        )
+    return public_user(user_id)
+
+
+def update_user_secrets(
+    user_id: int,
+    password_hash: str | None = None,
+    recovery_hash: str | None = None,
+) -> None:
+    user = get_user_by_id(user_id)
+    if user is None:
+        return
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+            SET password_hash = ?, recovery_hash = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                password_hash or user["password_hash"],
+                recovery_hash or user["recovery_hash"],
+                utc_now(),
+                user_id,
+            ),
+        )
+
+
+def create_session(token_hash: str, user_id: int, expires_at: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (token_hash, user_id, utc_now(), expires_at),
+        )
+
+
+def get_session(token_hash: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT token_hash, user_id, created_at, expires_at FROM sessions WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "token_hash": row["token_hash"],
+        "user_id": row["user_id"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+    }
+
+
+def delete_session(token_hash: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_user_sessions(user_id: int) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def purge_expired_sessions() -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (utc_now(),))

@@ -8,11 +8,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import db
+from app import auth, db
 from app.checker import check_method, tcp_ping
 from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
@@ -21,8 +21,18 @@ from app.schemas import (
     CatalogReorder,
     CatalogResponse,
     CatalogWrite,
+    AdminPasswordRequest,
+    AuthResult,
+    AuthStatus,
+    ChangePasswordRequest,
+    CreateUserRequest,
+    ForgotPasswordRequest,
+    ViewConfigRequest,
     HostReorder,
     CheckResult,
+    LoginRequest,
+    SetupRequest,
+    UserRead,
     ControllerSettingsRead,
     ControllerSettingsWrite,
     ControllerTestResult,
@@ -179,12 +189,199 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Homelab Monitor", version="0.1.0", lifespan=lifespan)
 
 
+PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/auth/status",
+    "/api/auth/setup",
+    "/api/auth/login",
+    "/api/auth/forgot",
+}
+
+
 @app.middleware("http")
 async def disable_ui_cache(request, call_next):
     response = await call_next(request)
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, max-age=0"
     return response
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    path = request.url.path
+    if path == "/" or path.startswith("/static/") or path in PUBLIC_API_PATHS:
+        return await call_next(request)
+    user = auth.user_from_request(request)
+    if user is None:
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Login required"}, status_code=401)
+        return JSONResponse({"detail": "Login required"}, status_code=401)
+    if user.get("role") == "view" and path.startswith("/api/") and not _view_role_allowed(request.method, path):
+        return JSONResponse({"detail": "This account can only view the dashboard"}, status_code=403)
+    request.state.user = user
+    return await call_next(request)
+
+
+VIEW_ROLE_ALLOWED = {
+    ("GET", "/api/hosts"),
+    ("GET", "/api/meta"),
+    ("GET", "/api/catalogs"),
+    ("GET", "/api/auth/me"),
+    ("POST", "/api/auth/logout"),
+    ("PUT", "/api/auth/view"),
+}
+
+
+def _view_role_allowed(method: str, path: str) -> bool:
+    return (method, path) in VIEW_ROLE_ALLOWED
+
+
+def _require_admin(request: Request) -> dict:
+    user = getattr(request.state, "user", None) or auth.user_from_request(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required")
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access is required")
+    return user
+
+
+def _auth_response(user: dict, token: str, recovery_code: str | None = None) -> JSONResponse:
+    payload = {
+        "username": user["username"],
+        "role": user.get("role") or "admin",
+        "view_config": user.get("view_config") or {},
+    }
+    if recovery_code:
+        payload["recovery_code"] = recovery_code
+    response = JSONResponse(payload)
+    auth.set_session_cookie(response, token)
+    return response
+
+
+@app.get("/api/auth/status", response_model=AuthStatus)
+def auth_status(request: Request) -> AuthStatus:
+    user = auth.user_from_request(request)
+    return AuthStatus(
+        setup_required=db.user_count() == 0,
+        authenticated=user is not None,
+        username=None if user is None else user["username"],
+        role=None if user is None else user.get("role") or "admin",
+        view_config={} if user is None else user.get("view_config") or {},
+    )
+
+
+@app.post("/api/auth/setup", response_model=AuthResult)
+def auth_setup(payload: SetupRequest) -> JSONResponse:
+    if db.user_count() > 0:
+        raise HTTPException(status_code=409, detail="The first account is already created")
+    try:
+        user, recovery_code = auth.create_user(payload.username, payload.password, "admin")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _auth_response(user, auth.start_session(user["id"]), recovery_code)
+
+
+@app.post("/api/auth/login", response_model=AuthResult)
+def auth_login(payload: LoginRequest) -> JSONResponse:
+    if db.user_count() == 0:
+        raise HTTPException(status_code=409, detail="Create the first account first")
+    user = auth.authenticate(payload.username, payload.password)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Username or password is incorrect")
+    return _auth_response(user, auth.start_session(user["id"]))
+
+
+@app.post("/api/auth/forgot", response_model=AuthResult)
+def auth_forgot(payload: ForgotPasswordRequest) -> JSONResponse:
+    try:
+        user, recovery_code = auth.reset_password(
+            payload.username,
+            payload.recovery_code,
+            payload.new_password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _auth_response(user, auth.start_session(user["id"]), recovery_code)
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request) -> JSONResponse:
+    auth.end_session(request)
+    response = JSONResponse({"ok": True})
+    auth.clear_session_cookie(response)
+    return response
+
+
+@app.get("/api/auth/me", response_model=UserRead)
+def auth_me(request: Request) -> dict:
+    user = getattr(request.state, "user", None) or auth.user_from_request(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required")
+    return user
+
+
+@app.post("/api/auth/password")
+def auth_change_password(request: Request, payload: ChangePasswordRequest) -> JSONResponse:
+    user = getattr(request.state, "user", None) or auth.user_from_request(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required")
+    try:
+        if payload.current_password:
+            auth.change_password(user["id"], payload.current_password, payload.new_password)
+        else:
+            auth.set_password(user["id"], payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    token = auth.start_session(user["id"])
+    refreshed = db.public_user(user["id"]) or user
+    return _auth_response(refreshed, token)
+
+
+@app.put("/api/auth/view", response_model=UserRead)
+def save_view_config(request: Request, payload: ViewConfigRequest) -> dict:
+    user = getattr(request.state, "user", None) or auth.user_from_request(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required")
+    saved = db.save_user_view_config(user["id"], payload.view_config)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return saved
+
+
+@app.get("/api/users", response_model=list[UserRead])
+def list_users(request: Request) -> list[dict]:
+    _require_admin(request)
+    return db.list_users()
+
+
+@app.post("/api/users", response_model=AuthResult, status_code=201)
+def create_user(request: Request, payload: CreateUserRequest) -> dict:
+    _require_admin(request)
+    try:
+        user, recovery_code = auth.create_user(payload.username, payload.password, payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "username": user["username"],
+        "role": user["role"],
+        "recovery_code": recovery_code,
+        "view_config": user.get("view_config") or {},
+    }
+
+
+@app.put("/api/users/{user_id}/password")
+def admin_set_password(user_id: int, request: Request, payload: AdminPasswordRequest) -> JSONResponse:
+    admin = _require_admin(request)
+    try:
+        auth.set_password(user_id, payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    saved = db.public_user(user_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if admin["id"] == user_id:
+        return _auth_response(saved, auth.start_session(saved["id"]))
+    return JSONResponse(saved)
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -497,11 +694,7 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
             detail=f"{payload.location} is not a configured location",
         )
     _ensure_discover_catalogs(payload.device_types)
-    hosts_by_address = {
-        host["ip_or_hostname"]: host
-        for host in db.list_hosts()
-    }
-    existing = set(hosts_by_address)
+    existing = {host["ip_or_hostname"] for host in db.list_hosts()}
     vendor = payload.integration or (db.get_discovery_vendor() if payload.use_controller else "")
     if vendor:
         settings = db.get_vendor_settings(vendor)
@@ -538,19 +731,19 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
     for device in matched:
         address = device["ip_or_hostname"]
         type_name, _group_name = CATEGORY_CATALOG[device["category"]]
-        current = hosts_by_address.get(address)
         in_inventory = address in existing
         if in_inventory:
             skipped.append(address)
+            continue
         listed.append(
             {
-                "name": (current or device)["name"] if current else device["name"],
+                "name": device["name"],
                 "ip_or_hostname": address,
-                "location": (current or {}).get("location") or payload.location,
-                "device_type": (current or {}).get("device_type") or type_name,
-                "model": device.get("model") or (current or {}).get("model") or "",
-                "source_node": device.get("node") or (current or {}).get("source_node") or "",
-                "source_id": device.get("source_id") or (current or {}).get("source_id") or "",
+                "location": payload.location,
+                "device_type": type_name,
+                "model": device.get("model") or "",
+                "source_node": device.get("node") or "",
+                "source_id": device.get("source_id") or "",
                 "category": device["category"],
                 "tags": ["discovered", device["category"]],
                 "connection_methods": [
@@ -562,7 +755,7 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
                     }
                 ],
                 "added": False,
-                "in_inventory": in_inventory,
+                "in_inventory": False,
             }
         )
     return {

@@ -36,6 +36,157 @@ body {
   padding: 20px;
 }
 
+body.logged-out .topbar,
+body.logged-out .view {
+  display: none;
+}
+
+.auth-screen {
+  min-height: calc(100vh - 40px);
+  display: grid;
+  place-items: center;
+}
+
+body:not(.logged-out) .auth-screen {
+  display: none;
+}
+
+.auth-card {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.auth-card h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.auth-card label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.auth-card input {
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.auth-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.recovery-code {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.topbar-end {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.session-panel {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.signed-in-user {
+  color: var(--text);
+  font-size: inherit;
+}
+
+.user-list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 24px;
+}
+
+.user-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  cursor: pointer;
+}
+
+.user-row.selected {
+  border-color: var(--accent);
+}
+
+.user-row label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: auto;
+  cursor: pointer;
+}
+
+.user-row input[type="radio"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+body.role-view [data-view="devices"] {
+  display: none;
+}
+
+body.role-view #config-submenu,
+body.role-view #config-panel-locations,
+body.role-view #config-panel-device-types,
+body.role-view #config-panel-integrations,
+body.role-view #config-panel-discover,
+body.role-view #config-panel-devices,
+body.role-view #config-panel-users {
+  display: none;
+}
+
+body:not(.view-editing) .view-config-locked {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+#add-user-dialog {
+  width: min(560px, calc(100% - 32px));
+}
+
 button,
 input,
 select {
@@ -858,7 +1009,7 @@ h1 {
 .toolbar select,
 .form-grid input:not([type="checkbox"]),
 .form-grid select,
-.catalog-panel input:not([type="checkbox"]),
+.catalog-panel input:not([type="checkbox"]):not([type="radio"]),
 .catalog-form input,
 .method-row input,
 .method-row select {
