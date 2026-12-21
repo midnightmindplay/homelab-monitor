@@ -178,11 +178,6 @@ body.role-view #config-panel-users {
   display: none;
 }
 
-body:not(.view-editing) .view-config-locked {
-  opacity: 0.55;
-  pointer-events: none;
-}
-
 #add-user-dialog {
   width: min(560px, calc(100% - 32px));
 }
@@ -218,6 +213,63 @@ select {
 .topbar {
   margin-bottom: 20px;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.topbar-uptime {
+  text-align: center;
+  flex: 1 1 220px;
+}
+
+.topbar-uptime h2 {
+  font-size: 1.15rem;
+}
+
+#dashboard-summary {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.uptime-count-devices {
+  color: var(--text);
+}
+
+.uptime-count-up,
+.uptime-count-warning.ok,
+.uptime-count-down.ok {
+  color: var(--accent-2);
+}
+
+.uptime-count-warning.alert {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.uptime-count-down.alert {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.view-toolbar.dashboard-toolbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-content: stretch;
+}
+
+.dashboard-layout-controls {
+  justify-self: start;
+}
+
+.dashboard-view-controls {
+  justify-self: center;
+}
+
+.dashboard-action-controls {
+  justify-self: end;
 }
 
 .menu {
@@ -248,16 +300,17 @@ select {
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+#save-view-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .view-toolbar h2,
 .config-card h3 {
   font-size: 1.05rem;
-}
-
-.dashboard-controls {
-  justify-content: flex-end;
-  flex-wrap: wrap;
 }
 
 .dashboard-switch {
@@ -318,9 +371,6 @@ select {
 .location-card.has-problem,
 .location-card.has-problem strong,
 .location-card.has-problem .uptime-location-problems,
-.wall-tile.has-problem,
-.wall-tile.has-problem h3,
-.wall-tile.has-problem .uptime-location-problems,
 .location-strip-item.has-problem {
   color: var(--danger);
   border-color: var(--danger);
@@ -340,17 +390,8 @@ select {
   min-height: 160px;
 }
 
-.wall-tile.up {
+.wall-device.up {
   border-color: var(--accent-2);
-}
-
-.wall-tile.degraded {
-  border-color: var(--warn);
-}
-
-.wall-tile.down,
-.wall-tile.has-problem {
-  border-color: var(--danger);
 }
 
 .wall-tile-kicker {
@@ -374,8 +415,12 @@ select {
   font-size: 12px;
 }
 
-.wall-device.down,
 .wall-device.degraded {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.wall-device.down {
   color: var(--danger);
   border-color: var(--danger);
 }
@@ -406,8 +451,7 @@ select {
   gap: 10px;
 }
 
-.mode-collapsed .location-card .uptime-location-devices,
-.mode-collapsed .wall-tile-devices {
+.layout-split.mode-collapsed .location-card .uptime-location-devices {
   display: none;
 }
 
@@ -488,6 +532,11 @@ select {
   display: none;
 }
 
+.uptime-card,
+.wall-device {
+  cursor: pointer;
+}
+
 .uptime-card {
   background: var(--bg-card);
   border: 1px solid var(--line);
@@ -499,10 +548,17 @@ select {
 
 .uptime-card.degraded {
   border-color: var(--warn);
+  color: var(--warn);
 }
 
 .uptime-card.down {
   border-color: var(--danger);
+  color: var(--danger);
+}
+
+.layout-cards .uptime-card.degraded .uptime-name strong,
+.layout-cards .uptime-card.down .uptime-name strong {
+  color: inherit;
 }
 
 .uptime-method-row.down strong {
@@ -1029,6 +1085,17 @@ h1 {
   font-size: 0.85rem;
 }
 
+.toolbar-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.toolbar-group select {
+  width: auto;
+}
+
 .btn,
 .icon-btn {
   border: 0;
@@ -1136,6 +1203,22 @@ h1 {
   box-shadow: var(--shadow);
   display: grid;
   gap: 12px;
+}
+
+.card.device-highlight.up {
+  box-shadow: 0 0 0 2px var(--accent-2), 0 0 22px rgba(126, 224, 184, 0.55);
+}
+
+.card.device-highlight.degraded {
+  box-shadow: 0 0 0 2px var(--warn), 0 0 22px rgba(240, 195, 106, 0.55);
+}
+
+.card.device-highlight.down {
+  box-shadow: 0 0 0 2px var(--danger), 0 0 22px rgba(255, 123, 123, 0.55);
+}
+
+.card.device-highlight.unknown {
+  box-shadow: 0 0 0 2px var(--muted), 0 0 22px rgba(147, 161, 176, 0.45);
 }
 
 .card h3 {
@@ -1599,6 +1682,17 @@ dialog::backdrop {
   .config-device {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .view-toolbar.dashboard-toolbar {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .dashboard-layout-controls,
+  .dashboard-view-controls,
+  .dashboard-action-controls {
+    justify-self: start;
   }
 
   .dashboard-split {

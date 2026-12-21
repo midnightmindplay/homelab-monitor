@@ -10,6 +10,7 @@ const state = {
   statusFilter: "all",
   query: "",
   view: "dashboard",
+  loginView: "dashboard",
   configView: "locations",
   devicesView: "summary",
   expandedHosts: new Set(),
@@ -21,6 +22,7 @@ const state = {
   dashboardLayout: "list",
   dashboardMode: "detail",
   dashboardLocation: "",
+  highlightedDeviceId: null,
   discoverDhcpLoaded: false,
   discoverConfigureIndex: null,
   username: "",
@@ -28,8 +30,6 @@ const state = {
   userId: null,
   users: [],
   selectedUserId: null,
-  viewEditing: false,
-  viewSnapshot: null,
   refreshTimer: null,
 };
 
@@ -138,11 +138,10 @@ function showAuthCard(id) {
 
 function showLoggedOut(setupRequired = false) {
   document.body.classList.add("logged-out");
-  document.body.classList.remove("role-view", "role-admin", "view-editing");
+  document.body.classList.remove("role-view", "role-admin");
   state.username = "";
   state.role = "admin";
   state.userId = null;
-  state.viewEditing = false;
   document.getElementById("signed-in-user").textContent = "";
   if (state.refreshTimer) {
     window.clearInterval(state.refreshTimer);
@@ -161,17 +160,14 @@ function isAdmin() {
   return state.role === "admin";
 }
 
-function canEditView() {
-  return state.viewEditing;
-}
-
 function currentViewConfig() {
   return {
-    view: state.view,
+    view: state.view === "config" ? state.loginView || "dashboard" : state.view,
     configView: state.configView,
     devicesView: state.devicesView,
     groupBy: state.groupBy,
     statusFilter: state.statusFilter,
+    query: state.query,
     dashboardLayout: state.dashboardLayout,
     dashboardMode: state.dashboardMode,
     dashboardLocation: state.dashboardLocation,
@@ -180,6 +176,7 @@ function currentViewConfig() {
     collapsedConfigLocations: [...state.collapsedConfigLocations],
     collapsedConfigDeviceTypes: [...state.collapsedConfigDeviceTypes],
     expandedDeviceTypes: [...state.expandedDeviceTypes],
+    expandedHosts: [...state.expandedHosts],
   };
 }
 
@@ -191,29 +188,25 @@ function applyViewConfig(config) {
   state.devicesView = saved.devicesView || "summary";
   state.groupBy = saved.groupBy || "location";
   state.statusFilter = saved.statusFilter || "all";
+  state.query = saved.query || "";
   state.collapsedDashboardLocations = new Set(saved.collapsedDashboardLocations || []);
   state.collapsedConfigGroups = new Set(saved.collapsedConfigGroups || []);
   state.collapsedConfigLocations = new Set(saved.collapsedConfigLocations || []);
   state.collapsedConfigDeviceTypes = new Set(saved.collapsedConfigDeviceTypes || []);
   state.expandedDeviceTypes = new Set(saved.expandedDeviceTypes || []);
+  state.expandedHosts = new Set((saved.expandedHosts || []).map((id) => Number(id)));
   const groupBy = document.getElementById("group-by");
   const statusFilter = document.getElementById("status-filter");
+  const searchInput = document.getElementById("search-input");
   if (groupBy) groupBy.value = state.groupBy;
   if (statusFilter) statusFilter.value = state.statusFilter;
+  if (searchInput) searchInput.value = state.query;
   if (isAdmin() && saved.configView) {
     state.configView = saved.configView;
   }
-  const savedView = saved.view || "dashboard";
+  const savedView = saved.view === "config" ? "dashboard" : saved.view || "dashboard";
   const nextView = !isAdmin() && savedView === "devices" ? "dashboard" : savedView;
   setView(nextView);
-}
-
-function setViewEditing(editing) {
-  state.viewEditing = Boolean(editing);
-  document.body.classList.toggle("view-editing", state.viewEditing);
-  document.getElementById("edit-view-btn").hidden = state.viewEditing;
-  document.getElementById("save-view-btn").hidden = !state.viewEditing;
-  document.getElementById("cancel-view-btn").hidden = !state.viewEditing;
 }
 
 function applyRoleChrome() {
@@ -224,8 +217,8 @@ function applyRoleChrome() {
   const intro = document.getElementById("config-intro");
   if (intro) {
     intro.textContent = isAdmin()
-      ? "Build location and grouped device type options first, then add devices. Save API connections under Integrations."
-      : "Press Edit view to change the dashboard layout and view for this account.";
+      ? "Build location and grouped device type options first, then add devices. Save API connections under Integrations. Press Save view to keep the current choices from every screen for the next login."
+      : "Change the dashboard layout while you use the app, then press Save view to keep those choices for the next login.";
   }
   if (!isAdmin() && state.view === "devices") {
     setView("dashboard");
@@ -243,7 +236,6 @@ async function enterApp(username) {
     const card = document.getElementById(cardId);
     if (card) card.hidden = true;
   });
-  setViewEditing(false);
   applyRoleChrome();
   applyViewConfig(me.view_config || {});
   await refresh();
@@ -484,17 +476,51 @@ function syncDashboardExpandButton() {
   syncDashboardControls();
 }
 
+function openDashboardDevice(hostId) {
+  const host = state.hosts.find((item) => item.id === hostId);
+  if (!host) return;
+  if (!isAdmin()) {
+    showToast("Devices is available to Admin accounts");
+    return;
+  }
+  if (!filteredHosts().some((item) => item.id === hostId)) {
+    state.query = "";
+    state.statusFilter = "all";
+    const searchInput = document.getElementById("search-input");
+    const statusFilter = document.getElementById("status-filter");
+    if (searchInput) searchInput.value = "";
+    if (statusFilter) statusFilter.value = "all";
+  }
+  state.devicesView = "detail";
+  state.highlightedDeviceId = hostId;
+  for (const [group, items] of groupedHosts(state.hosts)) {
+    if (items.some((item) => item.id === hostId)) {
+      state.expandedDeviceTypes.add(deviceTypeKey(group, host.device_type || "Unassigned"));
+      break;
+    }
+  }
+  setView("devices");
+  const card = document.querySelector(`[data-device-id="${hostId}"]`);
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 function setView(view) {
   if (!isAdmin() && view === "devices") {
     view = "dashboard";
   }
   state.view = view;
+  if (view === "dashboard" || view === "devices") {
+    state.loginView = view;
+  }
   document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
   document.getElementById("view-dashboard").hidden = view !== "dashboard";
   document.getElementById("view-devices").hidden = view !== "devices";
   document.getElementById("view-config").hidden = view !== "config";
+  const topbarUptime = document.getElementById("topbar-uptime");
+  if (topbarUptime) topbarUptime.hidden = view !== "dashboard";
+  if (view !== "devices") state.highlightedDeviceId = null;
   if (view === "config") {
     setConfigView(state.configView);
   }
@@ -551,7 +577,7 @@ function renderDashboardHost(host) {
     ? ""
     : `<div class="uptime-checked">${escapeHtml(formatLastChecked(host.last_checked_at))}</div>`;
   return `
-    <article class="uptime-card ${escapeHtml(host.last_status || "unknown")}${expanded ? " expanded" : ""}">
+    <article class="uptime-card ${escapeHtml(host.last_status || "unknown")}${expanded ? " expanded" : ""}" data-dashboard-host="${host.id}">
       <div class="uptime-row${expanded ? " expanded" : ""}">
         <div class="uptime-name">
           <div class="uptime-name-row">
@@ -600,12 +626,14 @@ function renderDashboardLocationCard(location, hosts, { selectable = false, comp
   const problemNames = problems.map((host) => host.name).join(", ");
   const health = locationHealth(hosts);
   const selected = state.dashboardLocation === location;
-  const showDevices = !compact && state.dashboardMode !== "collapsed";
+  const cardsLayout = state.dashboardLayout === "cards";
+  const showDevices = !compact && (cardsLayout || state.dashboardMode !== "collapsed");
+  const problemClass = !cardsLayout && problems.length ? " has-problem" : "";
   return `
-    <article class="location-card ${escapeHtml(health)}${problems.length ? " has-problem" : ""}${selected ? " selected" : ""}" ${selectable ? `data-dashboard-location="${escapeHtml(location)}"` : ""}>
+    <article class="location-card ${escapeHtml(health)}${problemClass}${selected ? " selected" : ""}" ${selectable ? `data-dashboard-location="${escapeHtml(location)}"` : ""}>
       <header>
         <strong>${escapeHtml(location)} (${hosts.length})</strong>
-        ${problemNames ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
+        ${problemNames && !cardsLayout ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
       </header>
       <p class="location-card-status">${escapeHtml(locationCountLabel(hosts))}</p>
       ${
@@ -618,44 +646,45 @@ function renderDashboardLocationCard(location, hosts, { selectable = false, comp
 }
 
 function renderDashboardWallTile(location, hosts) {
-  const problems = dashboardProblemHosts(hosts);
-  const problemNames = problems.map((host) => host.name).join(", ");
   const health = locationHealth(hosts);
-  const showDevices = state.dashboardMode !== "collapsed";
   return `
-    <article class="wall-tile ${escapeHtml(health)}${problems.length ? " has-problem" : ""}" data-dashboard-location="${escapeHtml(location)}">
+    <article class="wall-tile" data-dashboard-location="${escapeHtml(location)}">
       <p class="wall-tile-kicker">${escapeHtml(health === "up" ? "Healthy" : health === "degraded" ? "Warning" : health === "down" ? "Down" : "Unknown")}</p>
       <h3>${escapeHtml(location)}</h3>
       <p class="wall-tile-count">${hosts.length} device${hosts.length === 1 ? "" : "s"}</p>
       <p>${escapeHtml(locationCountLabel(hosts))}</p>
-      ${problemNames ? `<p class="uptime-location-problems">${escapeHtml(problemNames)}</p>` : ""}
-      ${
-        showDevices
-          ? `<div class="wall-tile-devices">${hosts
-              .map((host) => {
-                if (state.dashboardMode === "expanded") return renderDashboardHost(host);
-                return `<span class="wall-device ${escapeHtml(host.last_status || "unknown")}">${escapeHtml(host.name)}</span>`;
-              })
-              .join("")}</div>`
-          : ""
-      }
+      <div class="wall-tile-devices">${hosts
+        .map((host) => {
+          if (state.dashboardMode === "expanded") return renderDashboardHost(host);
+          return `<span class="wall-device ${escapeHtml(host.last_status || "unknown")}" data-dashboard-host="${host.id}">${escapeHtml(host.name)}</span>`;
+        })
+        .join("")}</div>
     </article>
   `;
 }
 
-function renderDashboard() {
+function renderDashboardSummary() {
   const summary = document.getElementById("dashboard-summary");
+  if (!summary) return;
+  const up = state.hosts.filter((host) => host.last_status === "up").length;
+  const degraded = state.hosts.filter((host) => host.last_status === "degraded").length;
+  const down = state.hosts.filter((host) => host.last_status === "down").length;
+  summary.innerHTML = `
+    <span class="uptime-count-devices">${state.hosts.length} devices</span>
+    <span class="uptime-count-up">${up} up</span>
+    <span class="uptime-count-warning ${degraded ? "alert" : "ok"}">${degraded} warning</span>
+    <span class="uptime-count-down ${down ? "alert" : "ok"}">${down} down</span>
+  `;
+}
+
+function renderDashboard() {
+  renderDashboardSummary();
   if (!state.hosts.length) {
-    summary.textContent = "No devices yet. Add some in Config.";
     dashboardList.innerHTML = `<div class="empty">No devices to show. Open Config to add the first one.</div>`;
     dashboardList.className = "uptime-list";
     syncDashboardExpandButton();
     return;
   }
-  const up = state.hosts.filter((host) => host.last_status === "up").length;
-  const degraded = state.hosts.filter((host) => host.last_status === "degraded").length;
-  const down = state.hosts.filter((host) => host.last_status === "down").length;
-  summary.textContent = `${state.hosts.length} devices · ${up} up · ${degraded} warning · ${down} down`;
   const groups = dashboardLocationGroups(state.hosts);
   state.dashboardLocation = selectedDashboardLocation(groups);
   dashboardList.className = `uptime-list layout-${state.dashboardLayout} mode-${state.dashboardMode}`;
@@ -742,7 +771,7 @@ function renderDeviceCard(host) {
     })
     .join("");
   return `
-    <article class="card">
+    <article class="card ${escapeHtml(host.last_status || "unknown")}${state.highlightedDeviceId === host.id ? " device-highlight" : ""}" data-device-id="${host.id}">
       <div class="card-head">
         <div>
           <h3>${escapeHtml(host.name)}</h3>
@@ -1667,7 +1696,6 @@ async function handleHostAction(event) {
   if (!button) return;
   const action = button.dataset.action;
   if (action === "toggle-device-type") {
-    if (!canEditView()) return;
     const key = button.dataset.typeKey;
     if (state.devicesView === "detail") {
       state.devicesView = "summary";
@@ -1918,9 +1946,6 @@ document.getElementById("view-config").addEventListener("dragend", async () => {
 });
 
 document.getElementById("view-config").addEventListener("click", (event) => {
-  if (!canEditView() && event.target.closest("[data-collapse-location], [data-collapse-config-type], [data-collapse-group]")) {
-    return;
-  }
   const locationButton = event.target.closest("[data-collapse-location]");
   if (locationButton) {
     const location = locationButton.dataset.collapseLocation;
@@ -2121,34 +2146,28 @@ bindMethodList(methodsList, "field-ip");
 bindMethodList(configMethodsList, "config-ip");
 
 document.getElementById("search-input").addEventListener("input", (event) => {
-  if (!canEditView()) return;
   state.query = event.target.value;
   render();
 });
 document.getElementById("group-by").addEventListener("change", (event) => {
-  if (!canEditView()) return;
   state.groupBy = event.target.value;
   render();
 });
 document.getElementById("status-filter").addEventListener("change", (event) => {
-  if (!canEditView()) return;
   state.statusFilter = event.target.value;
   render();
 });
 document.getElementById("devices-summary-btn").addEventListener("click", () => {
-  if (!canEditView()) return;
   state.devicesView = "summary";
   state.expandedDeviceTypes.clear();
   renderDevices();
 });
 document.getElementById("devices-detail-btn").addEventListener("click", () => {
-  if (!canEditView()) return;
   state.devicesView = "detail";
   renderDevices();
 });
 
 dashboardList.addEventListener("click", (event) => {
-  if (!canEditView()) return;
   const locationButton = event.target.closest("button[data-collapse-dashboard-location]");
   if (locationButton) {
     const location = locationButton.dataset.collapseDashboardLocation;
@@ -2161,6 +2180,11 @@ dashboardList.addEventListener("click", (event) => {
       state.collapsedDashboardLocations.add(location);
     }
     renderDashboard();
+    return;
+  }
+  const hostNode = event.target.closest("[data-dashboard-host]");
+  if (hostNode && !event.target.closest("button[data-dashboard-toggle]")) {
+    openDashboardDevice(Number(hostNode.dataset.dashboardHost));
     return;
   }
   const locationCard = event.target.closest("[data-dashboard-location]");
@@ -2197,14 +2221,12 @@ dashboardList.addEventListener("click", (event) => {
 });
 document.querySelectorAll("[data-dashboard-layout]").forEach((button) => {
   button.addEventListener("click", () => {
-    if (!canEditView()) return;
     state.dashboardLayout = button.dataset.dashboardLayout;
     renderDashboard();
   });
 });
 document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
   button.addEventListener("click", () => {
-    if (!canEditView()) return;
     state.dashboardMode = button.dataset.dashboardMode;
     if (state.dashboardMode === "expanded") {
       state.expandedHosts = new Set(state.hosts.filter(dashboardExpandable).map((host) => host.id));
@@ -2216,7 +2238,6 @@ document.querySelectorAll("[data-dashboard-mode]").forEach((button) => {
   });
 });
 document.getElementById("dashboard-expand-btn").addEventListener("click", () => {
-  if (!canEditView()) return;
   if (state.dashboardMode === "expanded") {
     state.dashboardMode = "detail";
     state.expandedHosts = new Set();
@@ -2848,34 +2869,12 @@ document.getElementById("change-password-form").addEventListener("submit", async
   }
 });
 
-document.getElementById("edit-view-btn").addEventListener("click", () => {
-  state.viewSnapshot = currentViewConfig();
-  setViewEditing(true);
-  if (!isAdmin()) {
-    setView("dashboard");
-  }
-  showToast(
-    isAdmin()
-      ? "Edit view is on. Open any screen, change the layout, then save the view."
-      : "Edit view is on. Change the dashboard layout, then save the view."
-  );
-});
-
-document.getElementById("cancel-view-btn").addEventListener("click", () => {
-  if (state.viewSnapshot) applyViewConfig(state.viewSnapshot);
-  state.viewSnapshot = null;
-  setViewEditing(false);
-  render();
-});
-
 document.getElementById("save-view-btn").addEventListener("click", async () => {
   try {
-    const saved = await api("/api/auth/view", {
+    await api("/api/auth/view", {
       method: "PUT",
       body: JSON.stringify({ view_config: currentViewConfig() }),
     });
-    state.viewSnapshot = saved.view_config || currentViewConfig();
-    setViewEditing(false);
     showToast("View saved");
   } catch (error) {
     showToast(error.message);

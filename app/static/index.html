@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-config-edit-view" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-device-jump" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -86,6 +86,10 @@
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
       </div>
+      <div class="topbar-uptime" id="topbar-uptime">
+        <h2>Uptime</h2>
+        <p id="dashboard-summary">Loading devices…</p>
+      </div>
       <div class="topbar-end">
         <nav class="menu" aria-label="Main">
           <button type="button" class="menu-btn active" data-view="dashboard">Dashboard</button>
@@ -100,26 +104,22 @@
     </header>
 
     <section id="view-dashboard" class="view">
-      <div class="view-toolbar">
-        <div>
-          <h2>Uptime</h2>
-          <p class="muted" id="dashboard-summary">Loading devices…</p>
+      <div class="view-toolbar dashboard-toolbar">
+        <div class="dashboard-switch dashboard-layout-controls" role="group" aria-label="Dashboard layout">
+          <span class="dashboard-switch-label">Layout</span>
+          <button type="button" class="menu-btn" data-dashboard-layout="cards">Cards</button>
+          <button type="button" class="menu-btn" data-dashboard-layout="wall">Wall</button>
+          <button type="button" class="menu-btn active" data-dashboard-layout="list">List</button>
+          <button type="button" class="menu-btn" data-dashboard-layout="split">Split</button>
         </div>
-        <div class="toolbar-group dashboard-controls">
-          <div class="dashboard-switch view-config-locked" role="group" aria-label="Dashboard layout">
-            <span class="dashboard-switch-label">Layout</span>
-            <button type="button" class="menu-btn" data-dashboard-layout="cards">Cards</button>
-            <button type="button" class="menu-btn" data-dashboard-layout="wall">Wall</button>
-            <button type="button" class="menu-btn active" data-dashboard-layout="list">List</button>
-            <button type="button" class="menu-btn" data-dashboard-layout="split">Split</button>
-          </div>
-          <div class="dashboard-switch view-config-locked" role="group" aria-label="Dashboard detail">
-            <span class="dashboard-switch-label">View</span>
-            <button type="button" class="menu-btn" data-dashboard-mode="collapsed">Collapsed</button>
-            <button type="button" class="menu-btn active" data-dashboard-mode="detail">Detail</button>
-            <button type="button" class="menu-btn" data-dashboard-mode="expanded">Expanded</button>
-          </div>
-          <button type="button" class="btn ghost view-config-locked" id="dashboard-expand-btn">Expand all</button>
+        <div class="dashboard-switch dashboard-view-controls" role="group" aria-label="Dashboard detail">
+          <span class="dashboard-switch-label">View</span>
+          <button type="button" class="menu-btn" data-dashboard-mode="collapsed">Collapsed</button>
+          <button type="button" class="menu-btn active" data-dashboard-mode="detail">Detail</button>
+          <button type="button" class="menu-btn" data-dashboard-mode="expanded">Expanded</button>
+        </div>
+        <div class="toolbar-group dashboard-action-controls">
+          <button type="button" class="btn ghost" id="dashboard-expand-btn">Expand all</button>
           <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
         </div>
       </div>
@@ -127,7 +127,7 @@
     </section>
 
     <section id="view-devices" class="view" hidden>
-      <section class="toolbar view-config-locked">
+      <section class="toolbar">
         <label class="search">
           <span class="sr-only">Search hosts</span>
           <input id="search-input" type="search" placeholder="Search name, IP, tag, location…" />
@@ -169,9 +169,7 @@
           <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
         </div>
         <div class="toolbar-group" id="config-view-actions">
-          <button type="button" class="btn ghost" id="edit-view-btn">Edit view</button>
-          <button type="button" class="btn primary" id="save-view-btn" hidden>Save view</button>
-          <button type="button" class="btn ghost" id="cancel-view-btn" hidden>Cancel</button>
+          <button type="button" class="btn primary" id="save-view-btn">Save view</button>
         </div>
       </div>
 
