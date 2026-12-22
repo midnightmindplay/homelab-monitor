@@ -47,7 +47,7 @@ source .venv/bin/activate
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000) on this machine. From another browser on the network, open `http://<this-host-ip>:8000`, for example `http://192.168.1.251:8000`. `--host 0.0.0.0` is required for that LAN access. User documentation is available from **Help** on the sign-in screen and in the app header, or at [http://127.0.0.1:8000/help](http://127.0.0.1:8000/help).
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) on this machine. From another browser on the network, open `http://<this-host-ip>:8000`, for example `http://192.168.1.251:8000`. `--host 0.0.0.0` is required for that LAN access. User documentation is available from **Help** on the sign-in screen and in the app header, or at [http://127.0.0.1:8000/help](http://127.0.0.1:8000/help). Each time the service starts, Help is refreshed with this install’s machine name, full name, IP addresses, and access URLs.
 
 The SQLite file is created automatically on first start.
 

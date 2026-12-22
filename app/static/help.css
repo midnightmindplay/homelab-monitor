@@ -3,13 +3,19 @@ body.help-page {
 }
 
 .help-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 21;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  margin-bottom: 20px;
-  padding-bottom: 16px;
+  margin: -20px -20px 20px;
+  padding: 20px 20px 16px;
   border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(circle at top left, rgba(76, 194, 255, 0.12), transparent 32%),
+    var(--bg);
 }
 
 .help-topbar h1 {
@@ -29,7 +35,7 @@ body.help-page {
 
 .help-toc {
   position: sticky;
-  top: 20px;
+  top: calc(var(--help-topbar-height, 120px) + 12px);
   display: grid;
   gap: 8px;
   padding: 16px;
@@ -96,6 +102,11 @@ body.help-page {
 @media (max-width: 720px) {
   body.help-page {
     padding: 14px;
+  }
+
+  .help-topbar {
+    margin: -14px -14px 20px;
+    padding: 14px 14px 16px;
   }
 
   .help-topbar,

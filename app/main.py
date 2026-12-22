@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db
+from app import auth, db, helpdoc
 from app.checker import check_method, tcp_ping
 from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
@@ -175,6 +175,7 @@ async def poll_hosts() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()
+    helpdoc.refresh_help_documentation()
     poller = asyncio.create_task(poll_hosts())
     try:
         yield
@@ -400,8 +401,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/help")
 def help_page() -> HTMLResponse:
-    html = (STATIC_DIR / "help.html").read_text(encoding="utf-8")
-    return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
+    return HTMLResponse(helpdoc.current_help_html(), headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/")

@@ -497,15 +497,15 @@ select {
   display: none;
 }
 
-.layout-cards.mode-detail .uptime-row,
+.layout-cards.mode-collapsed .uptime-row,
 .layout-cards.mode-expanded .uptime-row,
 .layout-wall.mode-expanded .uptime-row,
 .dashboard-split-locations .uptime-row {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.layout-cards.mode-detail .uptime-row .uptime-bar,
-.layout-cards.mode-detail .uptime-checked,
+.layout-cards.mode-collapsed .uptime-row .uptime-bar,
+.layout-cards.mode-collapsed .uptime-checked,
 .layout-cards.mode-expanded .uptime-row .uptime-bar,
 .layout-cards.mode-expanded .uptime-row .uptime-checked,
 .layout-wall.mode-expanded .uptime-row .uptime-bar,

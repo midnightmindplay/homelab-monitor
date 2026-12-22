@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor User Guide</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-help" />
-    <link rel="stylesheet" href="/static/help.css?v=20261221-help" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261221-help-sticky" />
+    <link rel="stylesheet" href="/static/help.css?v=20261221-help-sticky" />
   </head>
   <body class="help-page">
     <header class="help-topbar">
@@ -20,6 +20,7 @@
     <div class="help-layout">
       <nav class="help-toc" aria-label="Guide contents">
         <p class="help-toc-title">Contents</p>
+        <a href="#this-install">This install</a>
         <a href="#getting-started">Getting started</a>
         <a href="#sign-in">Sign in and passwords</a>
         <a href="#roles">Roles</a>
@@ -37,10 +38,25 @@
       </nav>
 
       <article class="help-content">
+        <section id="this-install">
+          <h2>This install</h2>
+          <p>This guide is tied to the machine running Homelab Monitor. The names and addresses below are refreshed each time the service starts.</p>
+          <ul>
+            <li>Machine name: <code>{{HOSTNAME}}</code></li>
+            <li>Full name: <code>{{FQDN}}</code></li>
+            <li>IP addresses: {{IP_LIST}}</li>
+            <li>Service port: <code>{{PORT}}</code></li>
+          </ul>
+          <p>Open this install at:</p>
+          <ul>
+            {{URL_LIST}}
+          </ul>
+        </section>
+
         <section id="getting-started">
           <h2>Getting started</h2>
           <p>Homelab Monitor is a local web app for keeping an inventory of homelab devices, grouping them by location and device type, and checking whether those devices are up.</p>
-          <p>Open the app in a browser on this machine at <code>http://127.0.0.1:8000</code>. From another computer on the same network, use the host address, for example <code>http://192.168.1.251:8000</code>.</p>
+          <p>Open the app in a browser on <code>{{HOSTNAME}}</code> at <code>{{LOCAL_URL}}</code>. From another computer on the same network, use <code>{{PRIMARY_LAN_URL}}</code> or one of the other addresses listed under This install.</p>
           <p>The first visit asks you to create the first account. That account is an Admin. After that, the app shows a sign-in screen.</p>
         </section>
 
@@ -162,5 +178,14 @@
         </section>
       </article>
     </div>
+    <script>
+      function syncHelpSticky() {
+        const header = document.querySelector(".help-topbar");
+        const height = header ? Math.ceil(header.getBoundingClientRect().height) : 0;
+        document.documentElement.style.setProperty("--help-topbar-height", `${height}px`);
+      }
+      syncHelpSticky();
+      window.addEventListener("resize", syncHelpSticky);
+    </script>
   </body>
 </html>
