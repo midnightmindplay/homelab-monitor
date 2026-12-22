@@ -40,6 +40,24 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### LXC install
+
+On a fresh Ubuntu or Debian LXC container, copy this repository onto the container and run the installer as root:
+
+```bash
+bash install.sh
+```
+
+The installer asks for the container hostname, install directory, HTTP port, and listen address. It installs Python and `ping`, copies the application to `/opt/homelab-monitor` by default, creates the virtualenv, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open `http://<container-ip>:8000`.
+
+For an unattended install:
+
+```bash
+HOMELAB_NONINTERACTIVE=1 HOMELAB_HOSTNAME=homelab HOMELAB_PORT=8000 bash install.sh
+```
+
+Optional unattended flags: `HOMELAB_INSTALL_DIR`, `HOMELAB_BIND`, `HOMELAB_COPY_DB=1`, `HOMELAB_RELOAD=1`, and `HOMELAB_START=0`.
+
 ## Run
 
 ```bash
