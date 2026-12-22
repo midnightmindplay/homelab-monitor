@@ -40,23 +40,76 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### Proxmox VE install
+
+Use this path to create a new LXC container on Proxmox VE, copy the project onto it, and install every runtime component.
+
+1. In the Proxmox VE web UI, open the node storage that holds container templates, usually **local**. Choose **CT Templates**, then **Templates**, and download **ubuntu-24.04-standard**.
+2. Choose **Create CT**.
+   - Set the hostname, for example `homelab-monitor`.
+   - Set a root password, or add an SSH public key.
+   - Select the Ubuntu 24.04 template.
+   - Give the container at least 8 GB disk, 1 CPU core, and 1024 MB memory. 2048 MB is more comfortable.
+   - Attach the network to the LAN bridge, usually `vmbr0`. Use DHCP, or set a free static address, gateway, and DNS.
+   - Enable **Start at boot**.
+3. Start the container and open its console, or SSH in as `root`.
+4. Install Git, then copy this repository onto the container:
+
+```bash
+apt-get update
+apt-get install -y git
+git clone https://github.com/midnightmindplay/homelab-monitor.git
+cd homelab-monitor
+```
+
+If the GitHub repository is still private, sign in with a GitHub account that can read it, or copy the project files onto the container another way.
+
+5. Run the installer as root from the project directory:
+
+```bash
+bash install.sh
+```
+
+The installer asks for:
+
+- Container hostname
+- Install directory, default `/opt/homelab-monitor`
+- HTTP port, default `8000`
+- Listen address, default `0.0.0.0`
+- Whether to copy an existing inventory database, default no
+- Whether to enable auto-reload, default no
+- Whether to start the service now, default yes
+
+It then installs Python 3, `pip`, `venv`, `ping`, `rsync`, `curl`, and CA certificates, copies the application, creates the virtualenv, installs the Python packages from `requirements.txt`, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open the app.
+
+6. If the container firewall is enabled in Proxmox, allow TCP port `8000`.
+7. From a browser on the same network, open `http://<container-ip>:8000`.
+
+For an unattended install:
+
+```bash
+HOMELAB_NONINTERACTIVE=1 HOMELAB_HOSTNAME=homelab-monitor HOMELAB_PORT=8000 bash install.sh
+```
+
+Optional unattended flags: `HOMELAB_INSTALL_DIR`, `HOMELAB_BIND`, `HOMELAB_COPY_DB=1`, `HOMELAB_RELOAD=1`, and `HOMELAB_START=0`.
+
+### First sign-in
+
+`install.sh` does not create an application user. After the service starts, the first browser visit shows **Create the first account**. Choose a username and password there. That first account is an **Admin**. The app then shows a recovery code once. Save that code; it is the only way to reset a forgotten password.
+
+Keep first-user creation on that screen. Each install then gets its own admin password, the recovery code can be shown once in the browser, and the installer does not need a default password.
+
+After the first account exists, later visits show the sign-in screen.
+
 ### LXC install
 
-On a fresh Ubuntu or Debian LXC container, copy this repository onto the container and run the installer as root:
+On a fresh Ubuntu or Debian LXC container that already exists, copy this repository onto the container and run the installer as root:
 
 ```bash
 bash install.sh
 ```
 
 The installer asks for the container hostname, install directory, HTTP port, and listen address. It installs Python and `ping`, copies the application to `/opt/homelab-monitor` by default, creates the virtualenv, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open `http://<container-ip>:8000`.
-
-For an unattended install:
-
-```bash
-HOMELAB_NONINTERACTIVE=1 HOMELAB_HOSTNAME=homelab HOMELAB_PORT=8000 bash install.sh
-```
-
-Optional unattended flags: `HOMELAB_INSTALL_DIR`, `HOMELAB_BIND`, `HOMELAB_COPY_DB=1`, `HOMELAB_RELOAD=1`, and `HOMELAB_START=0`.
 
 ## Run
 
