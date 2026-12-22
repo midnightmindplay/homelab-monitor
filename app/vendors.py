@@ -153,7 +153,7 @@ VENDORS: list[dict[str, Any]] = [
         "docs_url": "https://pve.proxmox.com/wiki/Proxmox_VE_API",
         "hint": "Enter the Proxmox URL and either an API token or a username and password. Discovery imports nodes and guests that have an address.",
         "fields": [
-            {"key": "url", "label": "API URL", "placeholder": "https://192.168.1.250:8006", "full": True, "required": True},
+            {"key": "url", "label": "API URL", "placeholder": "https://192.168.1.200:8006", "full": True, "required": True},
             {"key": "token_id", "label": "API token ID", "placeholder": "root@pam!monitor", "full": True},
             {"key": "api_key", "label": "API token secret", "type": "password", "secret": True, "full": True},
             {"key": "username", "label": "Username", "placeholder": "root@pam"},
@@ -262,7 +262,7 @@ def default_fields(vendor_id: str) -> dict[str, str]:
         "mist": {"url": "https://api.mist.com"},
         "ubiquiti": {"url": "https://192.168.1.1"},
         "fortinet": {"vdom": "root"},
-        "proxmox": {"url": "https://192.168.1.250:8006"},
+        "proxmox": {"url": "https://192.168.1.200:8006"},
         "nutanix": {"url": "https://192.168.1.40:9440"},
         "datadog": {"site": "datadoghq.com"},
     }
@@ -809,7 +809,7 @@ def _first_address(*values: Any) -> str:
 
 
 def _proxmox_headers(settings: dict[str, str]) -> tuple[str, dict[str, str]]:
-    base = _normalize_url(settings.get("url") or "", "https://192.168.1.250:8006")
+    base = _normalize_url(settings.get("url") or "", "https://192.168.1.200:8006")
     token_id = (settings.get("token_id") or "").strip()
     api_key = (settings.get("api_key") or "").strip()
     if token_id and api_key:
