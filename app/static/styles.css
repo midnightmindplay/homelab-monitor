@@ -230,6 +230,54 @@ select {
   align-items: center;
 }
 
+.app-version {
+  margin-top: 4px;
+  color: #fff;
+  font-size: 12px;
+}
+
+.update-notes {
+  max-height: min(52vh, 520px);
+  overflow: auto;
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+}
+
+.update-notes h4 {
+  margin: 0 0 8px;
+  color: #fff;
+  font-size: 14px;
+}
+
+.update-notes section + section {
+  margin-top: 16px;
+}
+
+.update-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.update-notes li {
+  margin: 0 0 6px;
+}
+
+.dashboard-update-notice {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  margin: 0;
+  text-align: center;
+  color: #fff;
+  font-size: 10px;
+  z-index: 15;
+  pointer-events: none;
+}
+
 .topbar-brand {
   min-width: 0;
   flex: 1 1 280px;

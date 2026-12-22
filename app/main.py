@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db, helpdoc
+from app import auth, db, helpdoc, update
 from app.checker import check_method, tcp_ping
 from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
@@ -187,7 +188,7 @@ async def lifespan(_app: FastAPI):
             pass
 
 
-app = FastAPI(title="Homelab Monitor", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Homelab Monitor", version=update.current_version(), lifespan=lifespan)
 
 
 PUBLIC_API_PATHS = {
@@ -230,6 +231,8 @@ VIEW_ROLE_ALLOWED = {
     ("GET", "/api/auth/me"),
     ("POST", "/api/auth/logout"),
     ("PUT", "/api/auth/view"),
+    ("GET", "/api/version"),
+    ("GET", "/api/update"),
 }
 
 
@@ -422,6 +425,37 @@ def index() -> HTMLResponse:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/version")
+def version() -> dict[str, str]:
+    return {"version": update.current_version()}
+
+
+@app.get("/api/update")
+def update_status() -> dict:
+    return update.check_for_update()
+
+
+@app.post("/api/update")
+def apply_available_update(request: Request) -> dict:
+    _require_admin(request)
+    try:
+        result = update.apply_update()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="The update could not be downloaded or installed.") from exc
+    if shutil_which_systemctl():
+        subprocess.Popen(["bash", "-lc", "sleep 1; systemctl restart homelab-monitor.service"])
+        result["restarting"] = True
+    return result
+
+
+def shutil_which_systemctl() -> bool:
+    from shutil import which
+
+    return which("systemctl") is not None
 
 
 @app.get("/api/meta", response_model=MetaResponse)

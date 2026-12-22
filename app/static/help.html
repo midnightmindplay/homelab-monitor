@@ -22,6 +22,7 @@
         <p class="help-toc-title">Contents</p>
         <a href="#this-install">This install</a>
         <a href="#getting-started">Getting started</a>
+        <a href="#updates">Updates</a>
         <a href="#sign-in">Sign in and passwords</a>
         <a href="#roles">Roles</a>
         <a href="#save-view">Save view</a>
@@ -58,6 +59,12 @@
           <p>Homelab Monitor is a local web app for keeping an inventory of homelab devices, grouping them by location and device type, and checking whether those devices are up.</p>
           <p>Open the app in a browser on <code>{{HOSTNAME}}</code> at <code>{{LOCAL_URL}}</code>. From another computer on the same network, use <code>{{PRIMARY_LAN_URL}}</code> or one of the other addresses listed under This install.</p>
           <p>The first visit asks you to create the first account. That account is an Admin. After that, the app shows a sign-in screen.</p>
+        </section>
+
+        <section id="updates">
+          <h2>Updates</h2>
+          <p>The Dashboard shows the installed version under Homelab Monitor. The app checks GitHub for a newer release. If one is available, the Dashboard shows a white message at the bottom, and Config shows an <strong>Update</strong> button.</p>
+          <p>An admin can open Config → Update only when a newer release is available. That screen shows the release notes in a scrollable panel, separated into New functionality, Added user documentation, GUI changes, and Security updates. Press <strong>Update now</strong> only if you want that release. The inventory database is kept. On the container, the same update can be started with the <code>update</code> command.</p>
         </section>
 
         <section id="sign-in">

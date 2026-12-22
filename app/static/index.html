@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-cards-modes" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261222-update-notes" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -88,6 +88,7 @@
       <div class="topbar-brand">
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
+        <p id="app-version" class="app-version" hidden></p>
         <div class="topbar-config" id="topbar-config" hidden>
           <h2>Config</h2>
           <p class="muted" id="config-intro">Build location and grouped device type options first, then add devices. Save API connections under Integrations.</p>
@@ -119,6 +120,7 @@
         <button type="button" class="menu-btn" data-config-view="users">Users</button>
         <button type="button" class="menu-btn submenu-end" data-config-view="integrations">Integrations</button>
         <button type="button" class="menu-btn" data-config-view="discover">Discover</button>
+        <button type="button" class="menu-btn" id="config-update-tab" data-config-view="updates" hidden>Update</button>
       </nav>
     </header>
 
@@ -143,6 +145,7 @@
         </div>
       </div>
       <div id="dashboard-list" class="uptime-list" aria-live="polite"></div>
+      <p id="dashboard-update-notice" class="dashboard-update-notice" hidden></p>
     </section>
 
     <section id="view-devices" class="view" hidden>
@@ -182,6 +185,30 @@
     </section>
 
     <section id="view-config" class="view" hidden>
+      <section id="config-panel-updates" class="config-card catalog-panel" hidden>
+        <h3>Update</h3>
+        <p class="muted" id="config-update-status">Checking for a newer release…</p>
+        <div id="config-update-notes" class="update-notes" hidden>
+          <section>
+            <h4>New functionality</h4>
+            <ul id="update-notes-new"></ul>
+          </section>
+          <section>
+            <h4>Added user documentation</h4>
+            <ul id="update-notes-docs"></ul>
+          </section>
+          <section>
+            <h4>GUI changes</h4>
+            <ul id="update-notes-gui"></ul>
+          </section>
+          <section>
+            <h4>Security updates</h4>
+            <ul id="update-notes-security"></ul>
+          </section>
+        </div>
+        <button type="button" class="btn primary" id="config-update-btn" hidden>Update now</button>
+      </section>
+
       <section id="config-panel-locations" class="config-card catalog-panel">
         <h3>Locations</h3>
         <form class="catalog-form" data-catalog="locations">

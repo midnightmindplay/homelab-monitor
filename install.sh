@@ -56,7 +56,7 @@ require_root() {
 
 require_source() {
   local missing=0
-  for path in app/main.py app/helpdoc.py requirements.txt; do
+  for path in app/main.py app/helpdoc.py app/update.py requirements.txt VERSION update.sh; do
     if [[ ! -e "$SOURCE_DIR/$path" ]]; then
       echo "Missing $SOURCE_DIR/$path" >&2
       missing=1
@@ -194,6 +194,7 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable "${SERVICE_NAME}.service"
+  install -m 755 "$dest/update.sh" /usr/local/sbin/update
 }
 
 open_firewall() {
@@ -222,6 +223,7 @@ print_access() {
   echo "Service commands:"
   echo "  systemctl status ${SERVICE_NAME}"
   echo "  systemctl restart ${SERVICE_NAME}"
+  echo "  update"
 }
 
 main() {

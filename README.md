@@ -2,6 +2,31 @@
 
 Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
 
+## Release notes
+
+These notes are shown on **Config → Update** when a newer release is available. Keep each heading, and write `None.` under a heading when that category has no changes.
+
+### New functionality
+
+- Check GitHub for a newer Homelab Monitor release.
+- Show the installed version on the Dashboard.
+- Add an `update` command that installs the latest GitHub release and keeps the inventory database.
+
+### Added user documentation
+
+- Document the Proxmox VE install path, first-account sign-in, version checks, and release steps.
+- Add Help text for the Dashboard version and Config update screen.
+
+### GUI changes
+
+- Show the installed version under Homelab Monitor on the Dashboard.
+- Show a white 10px Dashboard message when an update is available.
+- Add a Config Update screen with scrollable release notes and an Update now button.
+
+### Security updates
+
+- None.
+
 ## Architecture
 
 - **FastAPI** serves a JSON API and a static frontend.
@@ -39,6 +64,22 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+### Proxmox VE helper script
+
+The helper script lives in this repository at `proxmox/homelab-monitor.sh`. Copy that file onto the Proxmox VE host, or clone this repository there, then run it as root on the host:
+
+```bash
+bash proxmox/homelab-monitor.sh
+```
+
+The helper creates the LXC, downloads the Ubuntu 24.04 template if needed, clones or copies this project into the container, installs Git and the other required packages, runs `install.sh`, and starts the boot service. It asks for the container ID, hostname, storage, bridge, CPU, memory, disk, network mode, HTTP port, and root password.
+
+If the GitHub repository is private, either set `GITHUB_TOKEN` before running the helper, or set `HOMELAB_SOURCE_DIR` to a local copy of this project.
+
+The script header names the GitHub author as `midnightmindplay`. That is the account that owns this repository.
+
+This helper is part of the Homelab Monitor project. It is not yet listed on [community-scripts.org](https://community-scripts.org/). Official Community Scripts live in [community-scripts/ProxmoxVE](https://github.com/community-scripts/ProxmoxVE) after a submitted script is accepted.
 
 ### Proxmox VE install
 
@@ -111,7 +152,40 @@ bash install.sh
 
 The installer asks for the container hostname, install directory, HTTP port, and listen address. It installs Python and `ping`, copies the application to `/opt/homelab-monitor` by default, creates the virtualenv, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open `http://<container-ip>:8000`.
 
+## Version and updates
+
+The installed version is stored in the `VERSION` file and shown on the Dashboard. Homelab Monitor checks GitHub for the latest release of `midnightmindplay/homelab-monitor`. If a newer release exists, the Dashboard shows a white 10px message at the bottom, and Config shows an **Update** button for admins.
+
+The instance checks for an update by:
+
+1. Reading the local `VERSION` file.
+2. Asking the GitHub API for the latest release.
+3. If no release exists yet, asking GitHub for tags and using the highest version tag.
+4. Comparing that version with the installed version.
+
+If the repository is private, set `HOMELAB_GITHUB_TOKEN` on the service so the check and download can authenticate. The inventory database in `data/` is kept during an update.
+
+To publish a release:
+
+1. Change `VERSION` to the new version, for example `1.0.0`.
+2. Update the **Release notes** section at the top of this README. Keep the headings **New functionality**, **Added user documentation**, **GUI changes**, and **Security updates**.
+3. Commit and push that change.
+4. Create a GitHub release whose tag matches the version, for example `v1.0.0`.
+
+```bash
+gh release create v1.0.0 --title "v1.0.0" --notes "Homelab Monitor 1.0.0"
+```
+
+On an installed container, apply a release with:
+
+```bash
+update
+```
+
+The same update can be started from **Config → Update** when a newer release is available. That screen shows the release notes in a scrollable panel so an admin can decide whether to update. The **Update** button appears only when a newer release is available.
+
 ## Run
+
 
 ```bash
 source .venv/bin/activate
@@ -127,9 +201,9 @@ The first visit asks you to create a username and password. That first account i
 ## Using the UI
 
 - Use the menu to switch between **Dashboard**, **Devices**, and **Config**. View only accounts see Dashboard and Config. **Help** opens the user guide.
-- **Dashboard** keeps the header, Uptime summary, and layout controls frozen at the top of the screen while the device list scrolls. It shows **Uptime** at the top of the screen between Homelab Monitor and Dashboard, with the device count in white, the up count in green, warnings in green when zero or yellow and bold when not zero, and down in green when zero or red and bold when not zero. It groups devices under location headers and shows one compact line per device, with the device name, percent uptime, summary uptime bar, and last checked time. Use the arrow on a location header to collapse or expand that group. If any device in a location is down or warning, the location header turns red and lists the problem device names next to the location name and count. Choose a layout: **Cards** for location cards, **Wall** for large status tiles, **List** for the summary strip and device rows, or **Split** for location cards beside the selected location. On Wall and Cards, a down device turns only that device red, and a warning turns only that device yellow. Click a device on any Dashboard layout to open that device on Devices in Detail view, with a shadow around the device box in its current status color. Choose **Collapsed**, **Detail**, or **Expanded** to show location health, one line per device, or every connection method. If any connection method is down while another is up, the summary turns yellow. Expand a device to hide the summary and see each connection method; a down method is shown in red.
+- **Dashboard** shows the installed version under Homelab Monitor. When a newer GitHub release is available, a white 10px message at the bottom of the Dashboard says an update is available. The header, Uptime summary, and layout controls stay frozen at the top of the screen while the device list scrolls. It shows **Uptime** at the top of the screen between Homelab Monitor and Dashboard, with the device count in white, the up count in green, warnings in green when zero or yellow and bold when not zero, and down in green when zero or red and bold when not zero. It groups devices under location headers and shows one compact line per device, with the device name, percent uptime, summary uptime bar, and last checked time. Use the arrow on a location header to collapse or expand that group. If any device in a location is down or warning, the location header turns red and lists the problem device names next to the location name and count. Choose a layout: **Cards** for location cards, **Wall** for large status tiles, **List** for the summary strip and device rows, or **Split** for location cards beside the selected location. On Wall and Cards, a down device turns only that device red, and a warning turns only that device yellow. Click a device on any Dashboard layout to open that device on Devices in Detail view, with a shadow around the device box in its current status color. Choose **Collapsed**, **Detail**, or **Expanded** to show location health, one line per device, or every connection method. If any connection method is down while another is up, the summary turns yellow. Expand a device to hide the summary and see each connection method; a down method is shown in red.
 - **Devices** groups inventory under large bold location headers, nests devices by device type, and has **Summary** and **Detail** views for those types. The header and Devices toolbar stay frozen at the top of the screen while the device list scrolls. Device type names are bold and larger than the surrounding text. Summary shows each type with a device count and status. Detail, or clicking a type, shows the nested devices with connection actions and per-host checks.
-- **Config** keeps the header, the Config title and intro under Homelab Monitor, Save view under the Config button, and the Locations / Device types buttons frozen at the top of the screen while the selected form scrolls. Those buttons sit directly under the divider below the Config intro. It has a submenu for **Locations**, **Device types**, and **Devices**, with **Integrations** and **Discover** on the right. Only the form for the selected submenu button is shown. Drag entries up or down to rearrange locations, device type groups, device types within a group, location groups, device types within a location, and devices within a type.
+- **Config** shows an **Update** button when a newer release is available. Admins can open that panel and press **Update now**. The header, the Config title and intro under Homelab Monitor, Save view under the Config button, and the Locations / Device types buttons stay frozen at the top of the screen while the selected form scrolls. Those buttons sit directly under the divider below the Config intro. It has a submenu for **Locations**, **Device types**, and **Devices**, with **Integrations** and **Discover** on the right. Only the form for the selected submenu button is shown. Drag entries up or down to rearrange locations, device type groups, device types within a group, location groups, device types within a location, and devices within a type.
 - Use **Integrations** to save API connections for network controllers, platforms such as Proxmox VE, Nutanix, and VMware vSphere, and cloud monitoring services such as Datadog and Grafana Cloud. Saved connections appear as cards grouped by category. **+ Add integration** opens the provider form. **How to connect your API** opens that provider’s official documentation. **Test connection** checks the saved API. **Show saved API keys** lists every saved key, token, client secret, and password.
 - Add location and device type options first. On Device types, groups sit on the left half of the screen and device types sit on the right. Device types are grouped, for example Network devices and Computer devices. Rearranging device type groups also reorders the device type headers below to match. Use the arrow on a group header to collapse or expand the types in that group. Each group header is white and bold, and shows the number of device types in that group, for example Network devices (3). Device types under a header line up with that header. Discovered is kept as an internal type for unclassified imports and is hidden from the Device types list and from device type dropdowns. The Add device form only allows those saved dropdown values. Model is a free-text field.
 - If you delete a location, device type, or group that is still in use, a popup asks you to reassign those devices or types to another saved option first.
@@ -143,6 +217,9 @@ The first visit asks you to create a username and password. That first account i
 
 These routes are public: `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`, and `POST /api/auth/forgot`. Every other API route needs a signed-in session cookie.
 
+- `GET /api/version` read the installed version
+- `GET /api/update` check GitHub for a newer release
+- `POST /api/update` install the newer release as an admin and restart the service
 - `GET /api/auth/status` report whether setup is required and whether the browser is signed in
 - `POST /api/auth/setup` create the first user
 - `POST /api/auth/login` sign in with a username and password

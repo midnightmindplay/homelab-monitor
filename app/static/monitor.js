@@ -31,6 +31,8 @@ const state = {
   users: [],
   selectedUserId: null,
   refreshTimer: null,
+  version: "",
+  update: { update_available: false, current_version: "", latest_version: "", release_notes: {} },
 };
 
 const board = document.getElementById("host-board");
@@ -238,6 +240,7 @@ async function enterApp(username) {
   });
   applyRoleChrome();
   applyViewConfig(me.view_config || {});
+  await refreshUpdateStatus();
   await refresh();
   if (!state.refreshTimer) {
     state.refreshTimer = window.setInterval(() => {
@@ -542,6 +545,12 @@ function setView(view) {
   if (topbarConfig) topbarConfig.hidden = view !== "config";
   const topbarUptime = document.getElementById("topbar-uptime");
   if (topbarUptime) topbarUptime.hidden = view !== "dashboard";
+  const appVersion = document.getElementById("app-version");
+  if (appVersion) appVersion.hidden = view !== "dashboard" || !state.version;
+  const updateNotice = document.getElementById("dashboard-update-notice");
+  if (updateNotice) {
+    updateNotice.hidden = view !== "dashboard" || !state.update.update_available;
+  }
   const configSubmenu = document.getElementById("config-submenu");
   if (configSubmenu) configSubmenu.hidden = view !== "config";
   syncStickyOffset();
@@ -1001,6 +1010,8 @@ function setConfigView(view) {
   document.getElementById("config-panel-discover").hidden = view !== "discover";
   document.getElementById("config-panel-devices").hidden = view !== "devices";
   document.getElementById("config-panel-users").hidden = view !== "users";
+  const updatesPanel = document.getElementById("config-panel-updates");
+  if (updatesPanel) updatesPanel.hidden = view !== "updates";
   if (view !== "users") {
     clearCreateUserRecovery();
   }
@@ -1019,6 +1030,9 @@ function setConfigView(view) {
   }
   if (view === "users" && isAdmin()) {
     loadUsers().catch((error) => showToast(error.message));
+  }
+  if (view === "updates") {
+    renderUpdateChrome();
   }
 }
 
@@ -2927,6 +2941,92 @@ document.getElementById("save-view-btn").addEventListener("click", async () => {
       body: JSON.stringify({ view_config: currentViewConfig() }),
     });
     showToast("View saved");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+async function refreshUpdateStatus() {
+  try {
+    const version = await api("/api/version");
+    state.version = version.version || "";
+  } catch (error) {
+    state.version = "";
+  }
+  try {
+    state.update = await api("/api/update");
+  } catch (error) {
+    state.update = { update_available: false, current_version: state.version, latest_version: state.version, release_notes: {} };
+  }
+  renderUpdateChrome();
+}
+
+function renderUpdateChrome() {
+  const appVersion = document.getElementById("app-version");
+  if (appVersion) {
+    appVersion.textContent = state.version ? `Version ${state.version}` : "";
+    appVersion.hidden = state.view !== "dashboard" || !state.version;
+  }
+  const notice = document.getElementById("dashboard-update-notice");
+  if (notice) {
+    const latest = state.update.latest_version || "";
+    notice.textContent = latest ? `An update is available: ${latest}` : "An update is available.";
+    notice.hidden = state.view !== "dashboard" || !state.update.update_available;
+  }
+  const updateTab = document.getElementById("config-update-tab");
+  if (updateTab) updateTab.hidden = !isAdmin() || !state.update.update_available;
+  const updateBtn = document.getElementById("config-update-btn");
+  const updateStatus = document.getElementById("config-update-status");
+  if (updateStatus) {
+    if (state.update.update_available) {
+      updateStatus.textContent = `Version ${state.update.current_version} is installed. Version ${state.update.latest_version} is available.`;
+    } else if (state.update.checked === false && state.update.detail) {
+      updateStatus.textContent = state.update.detail;
+    } else {
+      updateStatus.textContent = `Version ${state.version || state.update.current_version || ""} is the latest release.`;
+    }
+  }
+  if (updateBtn) updateBtn.hidden = !isAdmin() || !state.update.update_available;
+  renderUpdateNotes();
+  if (state.view === "config" && state.configView === "updates" && !state.update.update_available) {
+    setConfigView("locations");
+  }
+}
+
+function fillUpdateNoteList(elementId, items) {
+  const list = document.getElementById(elementId);
+  if (!list) return;
+  const values = Array.isArray(items) ? items.filter(Boolean) : [];
+  list.innerHTML = values.length
+    ? values.map((item) => `<li>${escapeHtml(item)}</li>`).join("")
+    : "<li>None.</li>";
+}
+
+function renderUpdateNotes() {
+  const notesBox = document.getElementById("config-update-notes");
+  if (!notesBox) return;
+  const available = Boolean(state.update.update_available);
+  notesBox.hidden = !available;
+  if (!available) return;
+  const notes = state.update.release_notes || {};
+  fillUpdateNoteList("update-notes-new", notes.new_functionality);
+  fillUpdateNoteList("update-notes-docs", notes.user_documentation);
+  fillUpdateNoteList("update-notes-gui", notes.gui_changes);
+  fillUpdateNoteList("update-notes-security", notes.security_updates);
+  if (state.update.notes_detail) {
+    const status = document.getElementById("config-update-status");
+    if (status && !status.textContent.includes(state.update.notes_detail)) {
+      status.textContent = `${status.textContent} ${state.update.notes_detail}`;
+    }
+  }
+}
+
+document.getElementById("config-update-btn")?.addEventListener("click", async () => {
+  if (!isAdmin() || !state.update.update_available) return;
+  if (!window.confirm(`Update Homelab Monitor to ${state.update.latest_version}?`)) return;
+  try {
+    await api("/api/update", { method: "POST" });
+    showToast("Update installed. The service is restarting.");
   } catch (error) {
     showToast(error.message);
   }
