@@ -231,9 +231,10 @@ select {
 }
 
 .app-version {
-  margin-top: 4px;
+  margin-top: 6px;
   color: #fff;
-  font-size: 12px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .update-notes {

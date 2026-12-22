@@ -14,14 +14,15 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### Added user documentation
 
-- Document the Proxmox VE install path, first-account sign-in, version checks, and release steps.
-- Add Help text for the Dashboard version and Config update screen.
+- Document the Proxmox VE helper script, manual Proxmox install path, first-account sign-in, version checks, and release steps.
+- Add Help text for the Dashboard version, update notice, and Config update screen.
 
 ### GUI changes
 
-- Show the installed version under Homelab Monitor on the Dashboard.
+- Show the installed version under Homelab Monitor on the Dashboard in larger bold white text.
 - Show a white 10px Dashboard message when an update is available.
 - Add a Config Update screen with scrollable release notes and an Update now button.
+- Show the Config Update button only when a newer release is available.
 
 ### Security updates
 
@@ -56,34 +57,46 @@ The database also keeps the latest check result: `last_status`, `last_checked_at
 
 ## Setup
 
-Requires Python 3.12+ and `ping` on the host.
+### Install on Proxmox VE with the helper script
+
+Use this path to create a new Homelab Monitor container on Proxmox VE. Run the helper as root on the Proxmox host, not inside an existing container.
+
+1. Open the Proxmox VE host shell.
+2. Copy this repository onto the host, or clone it:
 
 ```bash
-cd ~/projects/homelab-monitor
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+apt-get update
+apt-get install -y git
+git clone https://github.com/midnightmindplay/homelab-monitor.git
+cd homelab-monitor
 ```
 
-### Proxmox VE helper script
+If the GitHub repository is still private, sign in with a GitHub account that can read it, or copy the project files onto the host another way.
 
-The helper script lives in this repository at `proxmox/homelab-monitor.sh`. Copy that file onto the Proxmox VE host, or clone this repository there, then run it as root on the host:
+3. Run the helper:
 
 ```bash
 bash proxmox/homelab-monitor.sh
 ```
 
-The helper creates the LXC, downloads the Ubuntu 24.04 template if needed, clones or copies this project into the container, installs Git and the other required packages, runs `install.sh`, and starts the boot service. It asks for the container ID, hostname, storage, bridge, CPU, memory, disk, network mode, HTTP port, and root password.
+The helper asks for the container ID, hostname, storage, bridge, CPU, memory, disk, network mode, HTTP port, Git repository, and container root password. It then:
 
-If the GitHub repository is private, either set `GITHUB_TOKEN` before running the helper, or set `HOMELAB_SOURCE_DIR` to a local copy of this project.
+- Downloads the Ubuntu 24.04 LXC template if it is not already on the host
+- Creates and starts the container
+- Clones or copies this project into the container
+- Installs Git and the other required packages
+- Runs `install.sh`
+- Starts `homelab-monitor.service`
 
-The script header names the GitHub author as `midnightmindplay`. That is the account that owns this repository.
+When it finishes, open `http://<container-ip>:8000` from a browser on the network. The first visit asks you to create the first admin account.
 
-This helper is part of the Homelab Monitor project. It is not yet listed on [community-scripts.org](https://community-scripts.org/). Official Community Scripts live in [community-scripts/ProxmoxVE](https://github.com/community-scripts/ProxmoxVE) after a submitted script is accepted.
+If the repository is private, set `GITHUB_TOKEN` before running the helper, or set `HOMELAB_SOURCE_DIR` to a local copy of this project.
 
-### Proxmox VE install
+The helper script is `proxmox/homelab-monitor.sh`. Its header names the GitHub author as `midnightmindplay`.
 
-Use this path to create a new LXC container on Proxmox VE, copy the project onto it, and install every runtime component.
+### Manual Proxmox VE install
+
+Use this path if you want to create the LXC yourself, then install Homelab Monitor inside it.
 
 1. In the Proxmox VE web UI, open the node storage that holds container templates, usually **local**. Choose **CT Templates**, then **Templates**, and download **ubuntu-24.04-standard**.
 2. Choose **Create CT**.
@@ -152,9 +165,20 @@ bash install.sh
 
 The installer asks for the container hostname, install directory, HTTP port, and listen address. It installs Python and `ping`, copies the application to `/opt/homelab-monitor` by default, creates the virtualenv, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open `http://<container-ip>:8000`.
 
+### Local Python setup
+
+Requires Python 3.12+ and `ping` on the host.
+
+```bash
+cd ~/projects/homelab-monitor
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
 ## Version and updates
 
-The installed version is stored in the `VERSION` file and shown on the Dashboard. Homelab Monitor checks GitHub for the latest release of `midnightmindplay/homelab-monitor`. If a newer release exists, the Dashboard shows a white 10px message at the bottom, and Config shows an **Update** button for admins.
+The installed version is stored in the `VERSION` file and shown on the Dashboard under Homelab Monitor. Homelab Monitor checks GitHub for the latest release of `midnightmindplay/homelab-monitor`. If a newer release exists, the Dashboard shows a white 10px message at the bottom, and Config shows an **Update** button for admins. The **Update** button appears only when a newer release is available.
 
 The instance checks for an update by:
 
