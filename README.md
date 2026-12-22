@@ -8,18 +8,24 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### New functionality
 
-- Check GitHub for a newer Homelab Monitor release.
-- Show the installed version on the Dashboard.
-- Add an `update` command that installs the latest GitHub release and keeps the inventory database.
+- First public release of Homelab Monitor 1.0.
+- Keep a local inventory of homelab devices, grouped by location and device type.
+- Check device and connection-method status with ping and TCP probes.
+- Discover devices from a local network scan or a saved integration.
+- Save API connections for network, platform, and cloud monitoring providers.
+- Sign in with Admin or View only accounts, recovery codes, and saved views.
+- Install with the Proxmox helper script, or create your own LXC and run `install.sh`.
+- Check GitHub for a newer release, show the installed version on the Dashboard, and apply updates with the `update` command while keeping the inventory database.
 
 ### Added user documentation
 
 - Document the Proxmox VE helper script, the option to create your own LXC and run `install.sh`, first-account sign-in, version checks, and release steps.
-- Add Help text for the Dashboard version, update notice, and Config update screen.
+- Add Help for using the Dashboard, Devices, Config, Integrations, Discover, and updates.
 
 ### GUI changes
 
-- Show the installed version under Homelab Monitor on the Dashboard in larger bold white text.
+- Dashboard, Devices, and Config screens with frozen headers and saved layouts.
+- Show the installed version under Homelab Monitor on the Dashboard.
 - Show a white 10px Dashboard message when an update is available.
 - Add a Config Update screen with scrollable release notes and an Update now button.
 - Show the Config Update button only when a newer release is available.
@@ -78,7 +84,7 @@ git clone https://github.com/midnightmindplay/homelab-monitor.git
 cd homelab-monitor
 ```
 
-If the GitHub repository is still private, sign in with a GitHub account that can read it, or copy the project files onto the host another way.
+The repository is public, so this clone does not need a GitHub sign-in.
 
 3. Run the helper:
 
@@ -97,7 +103,7 @@ The helper asks for the container ID, hostname, storage, bridge, CPU, memory, di
 
 When it finishes, open `http://<container-ip>:8000` from a browser on the network. The first visit asks you to create the first admin account.
 
-If the repository is private, set `GITHUB_TOKEN` before running the helper, or set `HOMELAB_SOURCE_DIR` to a local copy of this project.
+If you already have a local copy of this project, set `HOMELAB_SOURCE_DIR` to that directory before running the helper.
 
 The helper script is `proxmox/homelab-monitor.sh`. Its header names the GitHub author as `midnightmindplay`.
 
@@ -123,7 +129,7 @@ git clone https://github.com/midnightmindplay/homelab-monitor.git
 cd homelab-monitor
 ```
 
-If the GitHub repository is still private, sign in with a GitHub account that can read it, or copy the project files onto the container another way.
+The repository is public, so this clone does not need a GitHub sign-in.
 
 5. Run the installer as root from the project directory:
 
@@ -188,17 +194,17 @@ The instance checks for an update by:
 3. If no release exists yet, asking GitHub for tags and using the highest version tag.
 4. Comparing that version with the installed version.
 
-If the repository is private, set `HOMELAB_GITHUB_TOKEN` on the service so the check and download can authenticate. The inventory database in `data/` is kept during an update.
+The inventory database in `data/` is kept during an update.
 
 To publish a release:
 
-1. Change `VERSION` to the new version, for example `1.0.0`.
+1. Change `VERSION` to the new version, for example `1.1`.
 2. Update the **Release notes** section at the top of this README. Keep the headings **New functionality**, **Added user documentation**, **GUI changes**, and **Security updates**.
 3. Commit and push that change.
-4. Create a GitHub release whose tag matches the version, for example `v1.0.0`.
+4. Create a GitHub release whose tag matches the version, for example `v1.1`.
 
 ```bash
-gh release create v1.0.0 --title "v1.0.0" --notes "Homelab Monitor 1.0.0"
+gh release create v1.1 --title "v1.1" --notes "Homelab Monitor 1.1"
 ```
 
 On an installed container, apply a release with:
