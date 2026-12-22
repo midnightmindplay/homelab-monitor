@@ -14,7 +14,7 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### Added user documentation
 
-- Document the Proxmox VE helper script, manual Proxmox install path, first-account sign-in, version checks, and release steps.
+- Document the Proxmox VE helper script, the option to create your own LXC and run `install.sh`, first-account sign-in, version checks, and release steps.
 - Add Help text for the Dashboard version, update notice, and Config update screen.
 
 ### GUI changes
@@ -57,6 +57,13 @@ The database also keeps the latest check result: `last_status`, `last_checked_at
 
 ## Setup
 
+Choose one install path:
+
+- **Helper script:** run `proxmox/homelab-monitor.sh` on the Proxmox VE host. It creates the LXC and installs Homelab Monitor in one pass.
+- **Your own container:** create the LXC yourself, then run `install.sh` inside that container.
+
+Both paths end at the same first-account screen in the browser.
+
 ### Install on Proxmox VE with the helper script
 
 Use this path to create a new Homelab Monitor container on Proxmox VE. Run the helper as root on the Proxmox host, not inside an existing container.
@@ -94,9 +101,9 @@ If the repository is private, set `GITHUB_TOKEN` before running the helper, or s
 
 The helper script is `proxmox/homelab-monitor.sh`. Its header names the GitHub author as `midnightmindplay`.
 
-### Manual Proxmox VE install
+### Create your own container, then install
 
-Use this path if you want to create the LXC yourself, then install Homelab Monitor inside it.
+Use this path if you want to set up the LXC yourself, then install Homelab Monitor inside it. Skip the helper script. Create the container in the Proxmox VE web UI, or use any Ubuntu or Debian LXC you already have.
 
 1. In the Proxmox VE web UI, open the node storage that holds container templates, usually **local**. Choose **CT Templates**, then **Templates**, and download **ubuntu-24.04-standard**.
 2. Choose **Create CT**.
@@ -155,15 +162,9 @@ Keep first-user creation on that screen. Each install then gets its own admin pa
 
 After the first account exists, later visits show the sign-in screen.
 
-### LXC install
+### Existing LXC install
 
-On a fresh Ubuntu or Debian LXC container that already exists, copy this repository onto the container and run the installer as root:
-
-```bash
-bash install.sh
-```
-
-The installer asks for the container hostname, install directory, HTTP port, and listen address. It installs Python and `ping`, copies the application to `/opt/homelab-monitor` by default, creates the virtualenv, and enables `homelab-monitor.service` so the app starts after boot. Leave the listen address as `0.0.0.0` so other browsers on the network can open `http://<container-ip>:8000`.
+If the Ubuntu or Debian container already exists, start at step 3 of **Create your own container, then install**. Copy this repository onto the container and run `bash install.sh` as root. The helper script is not required.
 
 ### Local Python setup
 
