@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import subprocess
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -188,7 +192,14 @@ async def lifespan(_app: FastAPI):
             pass
 
 
-app = FastAPI(title="Homelab Monitor", version=update.current_version(), lifespan=lifespan)
+app = FastAPI(
+    title="Homelab Monitor",
+    version=update.current_version(),
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 
 PUBLIC_API_PATHS = {
@@ -198,19 +209,61 @@ PUBLIC_API_PATHS = {
     "/api/auth/login",
     "/api/auth/forgot",
 }
+HOST_RE = re.compile(r"^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$")
+AUTH_RATE_WINDOW_SECONDS = 300
+AUTH_RATE_MAX_ATTEMPTS = 10
+_auth_rate_lock = threading.Lock()
+_auth_rate_hits: dict[str, list[float]] = {}
+_setup_lock = threading.Lock()
+
+
+def _request_path(request: Request) -> str:
+    return str(request.scope.get("path") or "")
+
+
+def _request_is_secure(request: Request) -> bool:
+    if request.scope.get("scheme") == "https":
+        return True
+    forwarded = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    return forwarded == "https"
+
+
+def _client_key(request: Request) -> str:
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _enforce_auth_rate_limit(request: Request) -> None:
+    now = time.time()
+    key = _client_key(request)
+    with _auth_rate_lock:
+        hits = [stamp for stamp in _auth_rate_hits.get(key, []) if now - stamp < AUTH_RATE_WINDOW_SECONDS]
+        if len(hits) >= AUTH_RATE_MAX_ATTEMPTS:
+            raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again later.")
+        hits.append(now)
+        _auth_rate_hits[key] = hits
 
 
 @app.middleware("http")
 async def disable_ui_cache(request, call_next):
     response = await call_next(request)
-    if request.url.path in {"/", "/help"} or request.url.path.startswith("/static/"):
+    path = _request_path(request)
+    if path in {"/", "/help"} or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    path = request.url.path
+    host = (request.headers.get("host") or "").strip()
+    if host and not HOST_RE.fullmatch(host):
+        return JSONResponse({"detail": "Invalid Host header"}, status_code=400)
+    path = _request_path(request)
     if path in {"/", "/help"} or path.startswith("/static/") or path in PUBLIC_API_PATHS:
         return await call_next(request)
     user = auth.user_from_request(request)
@@ -249,7 +302,12 @@ def _require_admin(request: Request) -> dict:
     return user
 
 
-def _auth_response(user: dict, token: str, recovery_code: str | None = None) -> JSONResponse:
+def _auth_response(
+    user: dict,
+    token: str,
+    recovery_code: str | None = None,
+    request: Request | None = None,
+) -> JSONResponse:
     payload = {
         "username": user["username"],
         "role": user.get("role") or "admin",
@@ -258,7 +316,7 @@ def _auth_response(user: dict, token: str, recovery_code: str | None = None) -> 
     if recovery_code:
         payload["recovery_code"] = recovery_code
     response = JSONResponse(payload)
-    auth.set_session_cookie(response, token)
+    auth.set_session_cookie(response, token, secure=bool(request and _request_is_secure(request)))
     return response
 
 
@@ -275,28 +333,32 @@ def auth_status(request: Request) -> AuthStatus:
 
 
 @app.post("/api/auth/setup", response_model=AuthResult)
-def auth_setup(payload: SetupRequest) -> JSONResponse:
-    if db.user_count() > 0:
-        raise HTTPException(status_code=409, detail="The first account is already created")
-    try:
-        user, recovery_code = auth.create_user(payload.username, payload.password, "admin")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _auth_response(user, auth.start_session(user["id"]), recovery_code)
+def auth_setup(request: Request, payload: SetupRequest) -> JSONResponse:
+    _enforce_auth_rate_limit(request)
+    with _setup_lock:
+        if db.user_count() > 0:
+            raise HTTPException(status_code=409, detail="The first account is already created")
+        try:
+            user, recovery_code = auth.create_user(payload.username, payload.password, "admin")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _auth_response(user, auth.start_session(user["id"]), recovery_code, request)
 
 
 @app.post("/api/auth/login", response_model=AuthResult)
-def auth_login(payload: LoginRequest) -> JSONResponse:
+def auth_login(request: Request, payload: LoginRequest) -> JSONResponse:
+    _enforce_auth_rate_limit(request)
     if db.user_count() == 0:
         raise HTTPException(status_code=409, detail="Create the first account first")
     user = auth.authenticate(payload.username, payload.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Username or password is incorrect")
-    return _auth_response(user, auth.start_session(user["id"]))
+    return _auth_response(user, auth.start_session(user["id"]), request=request)
 
 
 @app.post("/api/auth/forgot", response_model=AuthResult)
-def auth_forgot(payload: ForgotPasswordRequest) -> JSONResponse:
+def auth_forgot(request: Request, payload: ForgotPasswordRequest) -> JSONResponse:
+    _enforce_auth_rate_limit(request)
     try:
         user, recovery_code = auth.reset_password(
             payload.username,
@@ -305,7 +367,7 @@ def auth_forgot(payload: ForgotPasswordRequest) -> JSONResponse:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _auth_response(user, auth.start_session(user["id"]), recovery_code)
+    return _auth_response(user, auth.start_session(user["id"]), recovery_code, request)
 
 
 @app.post("/api/auth/logout")
@@ -329,16 +391,15 @@ def auth_change_password(request: Request, payload: ChangePasswordRequest) -> JS
     user = getattr(request.state, "user", None) or auth.user_from_request(request)
     if user is None:
         raise HTTPException(status_code=401, detail="Login required")
+    if not payload.current_password:
+        raise HTTPException(status_code=400, detail="Current password is required")
     try:
-        if payload.current_password:
-            auth.change_password(user["id"], payload.current_password, payload.new_password)
-        else:
-            auth.set_password(user["id"], payload.new_password)
+        auth.change_password(user["id"], payload.current_password, payload.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     token = auth.start_session(user["id"])
     refreshed = db.public_user(user["id"]) or user
-    return _auth_response(refreshed, token)
+    return _auth_response(refreshed, token, request=request)
 
 
 @app.put("/api/auth/view", response_model=UserRead)
@@ -346,6 +407,9 @@ def save_view_config(request: Request, payload: ViewConfigRequest) -> dict:
     user = getattr(request.state, "user", None) or auth.user_from_request(request)
     if user is None:
         raise HTTPException(status_code=401, detail="Login required")
+    encoded = json.dumps(payload.view_config)
+    if len(encoded) > 20000:
+        raise HTTPException(status_code=400, detail="Saved view is too large")
     saved = db.save_user_view_config(user["id"], payload.view_config)
     if saved is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -384,7 +448,7 @@ def admin_set_password(user_id: int, request: Request, payload: AdminPasswordReq
     if saved is None:
         raise HTTPException(status_code=404, detail="User not found")
     if admin["id"] == user_id:
-        return _auth_response(saved, auth.start_session(saved["id"]))
+        return _auth_response(saved, auth.start_session(saved["id"]), request=request)
     return JSONResponse(saved)
 
 
@@ -495,7 +559,8 @@ def get_catalogs() -> dict:
 
 
 @app.post("/api/catalogs/{catalog_key}", response_model=CatalogOption, status_code=201)
-def create_catalog_option(catalog_key: str, payload: CatalogWrite) -> dict:
+def create_catalog_option(catalog_key: str, payload: CatalogWrite, request: Request) -> dict:
+    _require_admin(request)
     kind = CATALOG_KIND_MAP.get(catalog_key)
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
@@ -506,7 +571,8 @@ def create_catalog_option(catalog_key: str, payload: CatalogWrite) -> dict:
 
 
 @app.put("/api/catalogs/{catalog_key}/reorder", response_model=list[CatalogOption])
-def reorder_catalog_options(catalog_key: str, payload: CatalogReorder) -> list[dict]:
+def reorder_catalog_options(catalog_key: str, payload: CatalogReorder, request: Request) -> list[dict]:
+    _require_admin(request)
     kind = CATALOG_KIND_MAP.get(catalog_key)
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
@@ -517,7 +583,8 @@ def reorder_catalog_options(catalog_key: str, payload: CatalogReorder) -> list[d
 
 
 @app.put("/api/catalogs/device-types/{option_id}", response_model=CatalogOption)
-def update_device_type(option_id: int, payload: CatalogGroupUpdate) -> dict:
+def update_device_type(option_id: int, payload: CatalogGroupUpdate, request: Request) -> dict:
+    _require_admin(request)
     try:
         updated = db.update_device_type_group(option_id, payload.group)
     except ValueError as exc:
@@ -531,8 +598,10 @@ def update_device_type(option_id: int, payload: CatalogGroupUpdate) -> dict:
 def delete_catalog_option(
     catalog_key: str,
     option_id: int,
+    request: Request,
     reassign_to: str | None = Query(default=None, max_length=120),
 ) -> Response:
+    _require_admin(request)
     kind = CATALOG_KIND_MAP.get(catalog_key)
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
@@ -562,7 +631,8 @@ def list_hosts() -> list[dict]:
 
 
 @app.post("/api/hosts", response_model=HostRead, status_code=201)
-def create_host(payload: HostWrite) -> dict:
+def create_host(payload: HostWrite, request: Request) -> dict:
+    _require_admin(request)
     _validate_host_catalogs(payload)
     return db.create_host(host_to_write_dict(payload))
 
@@ -581,17 +651,20 @@ def _ensure_discover_catalogs(categories: list[str]) -> None:
 
 
 @app.get("/api/discovery/vendors")
-def get_discovery_vendors() -> list[dict]:
+def get_discovery_vendors(request: Request) -> list[dict]:
+    _require_admin(request)
     return vendor_catalog()
 
 
 @app.get("/api/discovery/networks")
-def get_discovery_networks() -> dict:
+def get_discovery_networks(request: Request) -> dict:
+    _require_admin(request)
     return {"networks": [str(network) for network in local_ipv4_networks()]}
 
 
 @app.get("/api/discovery/dhcp-scopes")
-def get_discovery_dhcp_scopes() -> dict:
+def get_discovery_dhcp_scopes(request: Request) -> dict:
+    _require_admin(request)
     scopes: list[dict] = []
     warnings: list[str] = []
     queried = []
@@ -639,17 +712,20 @@ def get_discovery_dhcp_scopes() -> dict:
 
 
 @app.get("/api/integrations")
-def get_integrations() -> dict:
+def get_integrations(request: Request) -> dict:
+    _require_admin(request)
     return db.list_integrations()
 
 
 @app.get("/api/integrations/categories")
-def get_integration_categories() -> list[dict]:
+def get_integration_categories(request: Request) -> list[dict]:
+    _require_admin(request)
     return integration_categories()
 
 
 @app.get("/api/integrations/{vendor_id}")
-def get_integration(vendor_id: str) -> dict:
+def get_integration(vendor_id: str, request: Request) -> dict:
+    _require_admin(request)
     try:
         return db.public_vendor_settings(vendor_id)
     except ValueError as exc:
@@ -657,7 +733,8 @@ def get_integration(vendor_id: str) -> dict:
 
 
 @app.put("/api/integrations/{vendor_id}")
-def save_integration(vendor_id: str, payload: DiscoverySettingsWrite) -> dict:
+def save_integration(vendor_id: str, payload: DiscoverySettingsWrite, request: Request) -> dict:
+    _require_admin(request)
     try:
         db.save_discovery_settings(vendor_id, payload.fields)
         return db.list_integrations()
@@ -666,7 +743,8 @@ def save_integration(vendor_id: str, payload: DiscoverySettingsWrite) -> dict:
 
 
 @app.post("/api/integrations/{vendor_id}/test", response_model=ControllerTestResult)
-def test_integration(vendor_id: str) -> dict:
+def test_integration(vendor_id: str, request: Request) -> dict:
+    _require_admin(request)
     if vendor_by_id(vendor_id) is None:
         raise HTTPException(status_code=400, detail="Select a supported integration first")
     settings = db.get_vendor_settings(vendor_id)
@@ -677,17 +755,20 @@ def test_integration(vendor_id: str) -> dict:
 
 
 @app.get("/api/discovery/settings")
-def get_discovery_settings() -> dict:
+def get_discovery_settings(request: Request) -> dict:
+    _require_admin(request)
     return db.public_discovery_settings()
 
 
 @app.get("/api/discovery/keys")
-def get_saved_api_keys() -> dict:
+def get_saved_api_keys(request: Request) -> dict:
+    _require_admin(request)
     return {"keys": db.list_saved_api_keys()}
 
 
 @app.put("/api/discovery/settings")
-def save_discovery_settings(payload: DiscoverySettingsWrite) -> dict:
+def save_discovery_settings(payload: DiscoverySettingsWrite, request: Request) -> dict:
+    _require_admin(request)
     try:
         return db.save_discovery_settings(payload.vendor, payload.fields)
     except ValueError as exc:
@@ -695,7 +776,8 @@ def save_discovery_settings(payload: DiscoverySettingsWrite) -> dict:
 
 
 @app.post("/api/discovery/test", response_model=ControllerTestResult)
-def test_discovery_settings() -> dict:
+def test_discovery_settings(request: Request) -> dict:
+    _require_admin(request)
     vendor = db.get_discovery_vendor()
     if not vendor:
         raise HTTPException(status_code=400, detail="Select a hardware vendor first")
@@ -707,12 +789,14 @@ def test_discovery_settings() -> dict:
 
 
 @app.get("/api/controller", response_model=ControllerSettingsRead)
-def get_controller() -> dict:
+def get_controller(request: Request) -> dict:
+    _require_admin(request)
     return db.public_controller_settings()
 
 
 @app.put("/api/controller", response_model=ControllerSettingsRead)
-def save_controller(payload: ControllerSettingsWrite) -> dict:
+def save_controller(payload: ControllerSettingsWrite, request: Request) -> dict:
+    _require_admin(request)
     return db.save_controller_settings(
         url=payload.url,
         username=payload.username,
@@ -723,7 +807,8 @@ def save_controller(payload: ControllerSettingsWrite) -> dict:
 
 
 @app.post("/api/controller/test", response_model=ControllerTestResult)
-def test_controller() -> dict:
+def test_controller(request: Request) -> dict:
+    _require_admin(request)
     settings = db.get_controller_settings()
     client = client_from_settings(settings)
     if not client.configured():
@@ -738,7 +823,8 @@ def test_controller() -> dict:
 
 
 @app.post("/api/hosts/discover", response_model=DiscoverResult)
-def discover_hosts(payload: DiscoverRequest) -> dict:
+def discover_hosts(payload: DiscoverRequest, request: Request) -> dict:
+    _require_admin(request)
     if payload.location not in db.catalog_names("location"):
         raise HTTPException(
             status_code=400,
@@ -820,7 +906,8 @@ def discover_hosts(payload: DiscoverRequest) -> dict:
 
 
 @app.post("/api/hosts/discover/import", response_model=DiscoverImportResult)
-def import_discovered_hosts(payload: DiscoverImportRequest) -> dict:
+def import_discovered_hosts(payload: DiscoverImportRequest, request: Request) -> dict:
+    _require_admin(request)
     existing = {host["ip_or_hostname"] for host in db.list_hosts()}
     added = []
     skipped = []
@@ -865,7 +952,8 @@ def import_discovered_hosts(payload: DiscoverImportRequest) -> dict:
 
 
 @app.post("/api/hosts/check", response_model=list[CheckResult])
-def check_all() -> list[CheckResult]:
+def check_all(request: Request) -> list[CheckResult]:
+    _require_admin(request)
     hosts = db.list_hosts()
     if not hosts:
         return []
@@ -875,7 +963,8 @@ def check_all() -> list[CheckResult]:
 
 
 @app.put("/api/hosts/reorder", response_model=list[HostRead])
-def reorder_hosts(payload: HostReorder) -> list[dict]:
+def reorder_hosts(payload: HostReorder, request: Request) -> list[dict]:
+    _require_admin(request)
     try:
         return db.reorder_hosts(payload.ids, payload.location)
     except ValueError as exc:
@@ -891,7 +980,8 @@ def get_host(host_id: int) -> dict:
 
 
 @app.put("/api/hosts/{host_id}", response_model=HostRead)
-def update_host(host_id: int, payload: HostWrite) -> dict:
+def update_host(host_id: int, payload: HostWrite, request: Request) -> dict:
+    _require_admin(request)
     _validate_host_catalogs(payload)
     host = db.update_host(host_id, host_to_write_dict(payload))
     if host is None:
@@ -900,7 +990,8 @@ def update_host(host_id: int, payload: HostWrite) -> dict:
 
 
 @app.delete("/api/hosts/{host_id}", status_code=204)
-def delete_host(host_id: int) -> Response:
+def delete_host(host_id: int, request: Request) -> Response:
+    _require_admin(request)
     if not db.delete_host(host_id):
         raise HTTPException(status_code=404, detail="Host not found")
     return Response(status_code=204)
@@ -957,7 +1048,8 @@ def _run_check(host: dict) -> CheckResult:
 
 
 @app.post("/api/hosts/{host_id}/check", response_model=CheckResult)
-def check_one(host_id: int) -> CheckResult:
+def check_one(host_id: int, request: Request) -> CheckResult:
+    _require_admin(request)
     host = db.get_host(host_id)
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -965,7 +1057,8 @@ def check_one(host_id: int) -> CheckResult:
 
 
 @app.post("/api/hosts/{host_id}/tcp-ping", response_model=CheckResult)
-def tcp_ping_host(host_id: int, payload: TcpPingRequest | None = None) -> CheckResult:
+def tcp_ping_host(host_id: int, request: Request, payload: TcpPingRequest | None = None) -> CheckResult:
+    _require_admin(request)
     host = db.get_host(host_id)
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")

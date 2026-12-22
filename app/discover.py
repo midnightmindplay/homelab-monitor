@@ -252,7 +252,7 @@ def default_gateway() -> str | None:
 def ping_address(address: str) -> bool:
     try:
         completed = subprocess.run(
-            ["ping", "-c", "1", "-W", str(PING_TIMEOUT_SECONDS), address],
+            ["ping", "-c", "1", "-W", str(PING_TIMEOUT_SECONDS), "--", address],
             capture_output=True,
             text=True,
             timeout=PING_TIMEOUT_SECONDS + 1,

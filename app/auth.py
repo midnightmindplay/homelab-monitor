@@ -107,9 +107,13 @@ def create_user(username: str, password: str, role: str = "admin") -> tuple[dict
     return user, recovery_code
 
 
+_DUMMY_PASSWORD_HASH = hash_secret("homelab-monitor-dummy-password")
+
+
 def authenticate(username: str, password: str) -> dict | None:
     user = db.get_user_by_username(normalize_username(username))
-    if user is None or not verify_secret(password or "", user["password_hash"]):
+    stored = user["password_hash"] if user is not None else _DUMMY_PASSWORD_HASH
+    if user is None or not verify_secret(password or "", stored):
         return None
     return user
 
@@ -186,12 +190,13 @@ def user_from_request(request: Request) -> dict | None:
     return db.public_user(session["user_id"])
 
 
-def set_session_cookie(response: Response, token: str) -> None:
+def set_session_cookie(response: Response, token: str, secure: bool = False) -> None:
     response.set_cookie(
         COOKIE_NAME,
         token,
         httponly=True,
         samesite="lax",
+        secure=secure,
         max_age=SESSION_MAX_AGE,
         path="/",
     )

@@ -5,13 +5,13 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
 from app.discover import classify_device, default_gateway, local_ipv4_addresses
+from app.tls import require_http_url, ssl_context_for_url
 
 DEFAULT_CONTROLLER_URL = "https://192.168.1.1"
 REQUEST_TIMEOUT_SECONDS = 12
@@ -35,20 +35,16 @@ class UnifiError(RuntimeError):
     pass
 
 
-def _ssl_context() -> ssl.SSLContext:
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
-
-
 def _normalize_url(url: str) -> str:
     value = (url or "").strip().rstrip("/")
     if not value:
         value = DEFAULT_CONTROLLER_URL
     if not value.startswith(("https://", "http://")):
         value = f"https://{value}"
-    return value
+    try:
+        return require_http_url(value)
+    except ValueError as exc:
+        raise UnifiError(str(exc)) from exc
 
 
 class UnifiClient:
@@ -95,7 +91,7 @@ class UnifiClient:
             with urllib.request.urlopen(
                 request,
                 timeout=REQUEST_TIMEOUT_SECONDS,
-                context=_ssl_context(),
+                context=ssl_context_for_url(self.url),
             ) as response:
                 raw = response.read().decode("utf-8")
                 cookie = response.headers.get("Set-Cookie")

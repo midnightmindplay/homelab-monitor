@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -21,6 +22,7 @@ GITHUB_REPO = "homelab-monitor"
 GITHUB_API = "https://api.github.com"
 CACHE_SECONDS = 15 * 60
 PRESERVE_NAMES = {".git", ".venv", "data", "reports", "__pycache__"}
+TAG_RE = re.compile(r"^v?[0-9]+(?:\.[0-9]+)*(?:[A-Za-z0-9._-]*)?$")
 
 _cache_lock = threading.Lock()
 _cache: dict[str, object] = {"checked_at": 0.0, "payload": None}
@@ -134,7 +136,7 @@ def _latest_from_github() -> dict[str, str]:
     try:
         release = _github_json(f"/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest")
         if isinstance(release, dict) and release.get("tag_name"):
-            tag = str(release["tag_name"])
+            tag = _safe_tag(str(release["tag_name"]))
             return {
                 "latest_version": normalize_version(tag),
                 "latest_tag": tag,
@@ -152,6 +154,8 @@ def _latest_from_github() -> dict[str, str]:
         if not isinstance(item, dict) or not item.get("name"):
             continue
         tag = str(item["name"])
+        if not TAG_RE.fullmatch(tag):
+            continue
         ranked.append((version_tuple(tag), tag))
     if not ranked:
         return {"latest_version": "", "latest_tag": "", "source": "", "notes": ""}
@@ -216,7 +220,15 @@ def check_for_update(force: bool = False) -> dict[str, object]:
     return payload
 
 
+def _safe_tag(tag: str) -> str:
+    value = (tag or "").strip()
+    if not TAG_RE.fullmatch(value):
+        raise RuntimeError("The release tag is not a safe GitHub tag name.")
+    return value
+
+
 def _download_tag_archive(tag: str, destination: Path) -> None:
+    tag = _safe_tag(tag)
     url = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/archive/refs/tags/{tag}.tar.gz"
     request = urllib.request.Request(url, headers=_github_headers())
     with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as handle:
@@ -225,7 +237,10 @@ def _download_tag_archive(tag: str, destination: Path) -> None:
 
 def _extract_archive(archive: Path, destination: Path) -> Path:
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(destination)
+        try:
+            tar.extractall(destination, filter="data")
+        except TypeError:
+            tar.extractall(destination)
     children = [path for path in destination.iterdir() if path.is_dir()]
     if len(children) != 1:
         raise RuntimeError("The release archive did not contain a single project directory.")

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
 from app.discover import cidr_from_address_mask
+from app.tls import require_http_url, ssl_context_for_url
 from app.unifi import UnifiError, client_from_settings
 
 REQUEST_TIMEOUT_SECONDS = 15
@@ -269,19 +269,17 @@ def default_fields(vendor_id: str) -> dict[str, str]:
     return dict(defaults.get(vendor_id, {}))
 
 
-def _ssl_context() -> ssl.SSLContext:
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
-
-
 def _normalize_url(url: str, fallback: str = "") -> str:
     value = (url or "").strip().rstrip("/")
     if not value:
         value = fallback.rstrip("/")
     if value and not value.startswith(("https://", "http://")):
         value = f"https://{value}"
+    if value:
+        try:
+            require_http_url(value)
+        except ValueError as exc:
+            raise VendorError(str(exc)) from exc
     return value
 
 
@@ -300,9 +298,13 @@ def _request(
     elif payload is not None:
         data = json.dumps(payload).encode()
         request_headers["Content-Type"] = "application/json"
+    try:
+        require_http_url(url)
+    except ValueError as exc:
+        raise VendorError(str(exc)) from exc
     request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS, context=_ssl_context()) as response:
+        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS, context=ssl_context_for_url(url)) as response:
             raw = response.read().decode()
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")

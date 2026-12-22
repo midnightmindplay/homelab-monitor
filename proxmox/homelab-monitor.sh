@@ -229,11 +229,11 @@ main() {
     --unprivileged 1 \
     --features nesting=1 \
     --onboot 1 \
-    --password "$password" \
     --ostype ubuntu
 
   echo "Starting container ${ctid}..."
   pct start "$ctid"
+  printf 'root:%s\n' "$password" | pct exec "$ctid" -- chpasswd
 
   local ip
   ip="$(wait_for_network "$ctid")"

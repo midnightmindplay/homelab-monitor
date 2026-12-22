@@ -108,7 +108,7 @@ def ping_check(hostname: str) -> tuple[bool, float | None, str]:
     started = time.perf_counter()
     try:
         completed = subprocess.run(
-            ["ping", "-c", "1", "-W", str(PING_TIMEOUT_SECONDS), hostname],
+            ["ping", "-c", "1", "-W", str(PING_TIMEOUT_SECONDS), "--", hostname],
             capture_output=True,
             text=True,
             timeout=PING_TIMEOUT_SECONDS + 1,

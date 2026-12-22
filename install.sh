@@ -188,6 +188,8 @@ Environment=HOMELAB_PORT=${port}
 ExecStart=${dest}/.venv/bin/uvicorn app.main:app --host ${bind} --port ${port}${reload_flag}
 Restart=on-failure
 RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

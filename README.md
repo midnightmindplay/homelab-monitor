@@ -8,31 +8,30 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### New functionality
 
-- First public release of Homelab Monitor 1.0.
-- Keep a local inventory of homelab devices, grouped by location and device type.
-- Check device and connection-method status with ping and TCP probes.
-- Discover devices from a local network scan or a saved integration.
-- Save API connections for network, platform, and cloud monitoring providers.
-- Sign in with Admin or View only accounts, recovery codes, and saved views.
-- Install with the Proxmox helper script, or create your own LXC and run `install.sh`.
-- Check GitHub for a newer release, show the installed version on the Dashboard, and apply updates with the `update` command while keeping the inventory database.
+- None.
 
 ### Added user documentation
 
-- Document the Proxmox VE helper script, the option to create your own LXC and run `install.sh`, first-account sign-in, version checks, and release steps.
-- Add Help for using the Dashboard, Devices, Config, Integrations, Discover, and updates.
+- Document the 1.1 security fixes, TLS verification behavior, and the `HOMELAB_TLS_INSECURE` override.
 
 ### GUI changes
 
-- Dashboard, Devices, and Config screens with frozen headers and saved layouts.
-- Show the installed version under Homelab Monitor on the Dashboard.
-- Show a white 10px Dashboard message when an update is available.
-- Add a Config Update screen with scrollable release notes and an Update now button.
-- Show the Config Update button only when a newer release is available.
+- None.
 
 ### Security updates
 
-- None.
+- Upgrade FastAPI, Starlette, Uvicorn, and Pydantic to releases that clear known CVEs, including Starlette CVE-2026-48710.
+- Use the raw request path for login checks and reject malformed Host headers.
+- Require the current password before a signed-in password change.
+- Require Admin for inventory changes, discovery, integrations, checks, and saved API keys.
+- Rate-limit sign-in, first-account setup, and password recovery.
+- Verify TLS certificates for public controller and cloud APIs. Local private addresses still allow self-signed certificates unless `HOMELAB_TLS_VERIFY=1` is set.
+- Allow only `http://` and `https://` controller URLs.
+- Restrict the inventory database files to owner-only permissions.
+- Validate update tags and extract release archives with the safe tar filter.
+- Pass ping targets after `--` so a hostname cannot be treated as a ping option.
+- Disable the public API docs pages and add browser security headers.
+- Set the container root password over `chpasswd` instead of the Proxmox create command line.
 
 ## Architecture
 
@@ -196,15 +195,17 @@ The instance checks for an update by:
 
 The inventory database in `data/` is kept during an update.
 
+Homelab Monitor verifies TLS certificates for public HTTPS APIs. Private LAN addresses, such as a UniFi gateway or Proxmox host, still allow the self-signed certificates those devices usually present. Set `HOMELAB_TLS_VERIFY=1` to verify every certificate, or `HOMELAB_TLS_INSECURE=1` to skip verification for every outbound HTTPS request.
+
 To publish a release:
 
-1. Change `VERSION` to the new version, for example `1.1`.
+1. Change `VERSION` to the new version, for example `1.2`.
 2. Update the **Release notes** section at the top of this README. Keep the headings **New functionality**, **Added user documentation**, **GUI changes**, and **Security updates**.
 3. Commit and push that change.
-4. Create a GitHub release whose tag matches the version, for example `v1.1`.
+4. Create a GitHub release whose tag matches the version, for example `v1.2`.
 
 ```bash
-gh release create v1.1 --title "v1.1" --notes "Homelab Monitor 1.1"
+gh release create v1.2 --title "v1.2" --notes "Homelab Monitor 1.2"
 ```
 
 On an installed container, apply a release with:

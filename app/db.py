@@ -336,6 +336,19 @@ def _next_host_sort(conn: sqlite3.Connection, location: str) -> int:
     return int(row["max_sort"] or 0) + 1
 
 
+def _restrict_db_permissions() -> None:
+    try:
+        DATA_DIR.chmod(0o700)
+    except OSError:
+        pass
+    for path in (DB_PATH, Path(str(DB_PATH) + "-wal"), Path(str(DB_PATH) + "-shm"), Path(str(DB_PATH) + "-journal")):
+        if path.exists():
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+
+
 def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
@@ -362,6 +375,7 @@ def init_db() -> None:
         _seed_catalog_from_hosts(conn)
         _seed_device_type_groups(conn)
         _ensure_discovered_group(conn)
+    _restrict_db_permissions()
 
 
 @contextmanager
