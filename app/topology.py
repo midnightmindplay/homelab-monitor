@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app import db
+from app import db, unifi_icons
 from app.unifi import CLASSIC_DEVICE_TYPES, UnifiError, _console_lan_ip, _lan_address, client_from_settings
 
 DEVICE_IMAGES = {
@@ -126,6 +126,7 @@ def build_topology() -> dict[str, Any]:
                 node["parent_name"] = node.get("parent_name") or ""
 
     visible.sort(key=lambda node: (ROLE_ORDER.get(node["role"], 9), str(node.get("name") or "").lower()))
+    unifi_icons.attach_topology_icons(visible)
     return {
         "configured": client.configured(),
         "error": error,

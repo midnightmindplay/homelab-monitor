@@ -941,6 +941,18 @@ body.dashboard-split-screen #view-config {
   font-size: 12px;
 }
 
+.config-device-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  object-fit: contain;
+  margin-top: 1px;
+}
+
+.config-device-icon.placeholder {
+  display: inline-block;
+}
+
 .config-device strong {
   font-weight: 700;
 }

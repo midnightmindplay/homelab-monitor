@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db, helpdoc, update
+from app import auth, db, helpdoc, unifi_icons, update
 from app.checker import check_method, tcp_ping
 from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
@@ -186,12 +186,18 @@ async def lifespan(_app: FastAPI):
     db.init_db()
     helpdoc.refresh_help_documentation()
     poller = asyncio.create_task(poll_hosts())
+    icon_poller = asyncio.create_task(asyncio.to_thread(unifi_icons.poll_icons, force=True))
     try:
         yield
     finally:
         poller.cancel()
+        icon_poller.cancel()
         try:
             await poller
+        except asyncio.CancelledError:
+            pass
+        try:
+            await icon_poller
         except asyncio.CancelledError:
             pass
 
@@ -312,6 +318,7 @@ async def require_login(request: Request, call_next):
 
 VIEW_ROLE_ALLOWED = {
     ("GET", "/api/hosts"),
+    ("POST", "/api/icons/poll"),
     ("GET", "/api/topology"),
     ("GET", "/api/meta"),
     ("GET", "/api/catalogs"),
@@ -324,7 +331,13 @@ VIEW_ROLE_ALLOWED = {
 
 
 def _view_role_allowed(method: str, path: str) -> bool:
-    return (method, path) in VIEW_ROLE_ALLOWED
+    if (method, path) in VIEW_ROLE_ALLOWED:
+        return True
+    if method == "GET" and re.fullmatch(r"/api/hosts/\d+/icon", path):
+        return True
+    if method == "GET" and re.fullmatch(r"/api/unifi-icons/[a-z0-9-]{1,64}", path):
+        return True
+    return False
 
 
 def _require_admin(request: Request) -> dict:
@@ -678,7 +691,13 @@ def delete_catalog_option(
 
 @app.get("/api/hosts", response_model=list[HostRead])
 def list_hosts() -> list[dict]:
-    return db.list_hosts()
+    return unifi_icons.attach_host_icons(db.list_hosts())
+
+
+@app.post("/api/icons/poll")
+def poll_unifi_icons() -> dict[str, str]:
+    unifi_icons.poll_icons(force=True)
+    return {"status": "ok"}
 
 
 @app.get("/api/topology")
@@ -1038,12 +1057,29 @@ def reorder_hosts(payload: HostReorder, request: Request) -> list[dict]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/hosts/{host_id}/icon")
+def get_host_icon(host_id: int) -> FileResponse:
+    host = db.get_host(host_id)
+    path = unifi_icons.icon_file(host_id)
+    if host is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Icon not found")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/unifi-icons/{icon_key}")
+def get_unifi_icon(icon_key: str) -> FileResponse:
+    path = unifi_icons.node_icon_file(icon_key)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Icon not found")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/hosts/{host_id}", response_model=HostRead)
 def get_host(host_id: int) -> dict:
     host = db.get_host(host_id)
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
-    return host
+    return unifi_icons.attach_host_icons([host])[0]
 
 
 @app.put("/api/hosts/{host_id}", response_model=HostRead)

@@ -257,6 +257,7 @@ async function enterApp(username) {
   applyRoleChrome();
   applyViewConfig(me.view_config || {});
   await refreshUpdateStatus();
+  await pollUnifiIcons();
   await refresh();
   if (!state.refreshTimer) {
     state.refreshTimer = window.setInterval(() => {
@@ -1747,9 +1748,13 @@ function renderConfigDevice(host) {
     })
     .join("");
   const discovered = (host.device_type || "") === "Discovered";
+  const icon = host.icon
+    ? `<img class="config-device-icon" src="${escapeHtml(host.icon)}" alt="" />`
+    : `<span class="config-device-icon placeholder" aria-hidden="true"></span>`;
   return `
     <div class="config-device${discovered ? " discovered-device" : ""}" draggable="true" data-sort-item data-sort-id="${host.id}">
       <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+      ${icon}
       <div class="config-device-body">
         <div class="config-device-line">
           <strong class="config-device-name">${escapeHtml(host.name)}</strong>
@@ -2092,7 +2097,8 @@ function renderTopologyExplode() {
   }
   if (title) title.textContent = node.name || "Device";
   if (image) {
-    image.src = node.image || "/static/devices/server.svg";
+    const host = (state.hosts || []).find((item) => Number(item.id) === Number(node.host_id));
+    image.src = (host && host.icon) || node.image || "/static/devices/server.svg";
     image.alt = node.name || "Device";
   }
   if (meta) {
@@ -2430,6 +2436,14 @@ function readConfigForm() {
       .filter(Boolean),
     connection_methods: readMethods(configMethodsList),
   };
+}
+
+async function pollUnifiIcons() {
+  try {
+    await api("/api/icons/poll", { method: "POST" });
+  } catch (_error) {
+    // Keep cached UniFi icons if the controller is unavailable.
+  }
 }
 
 async function refresh() {

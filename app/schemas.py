@@ -110,6 +110,7 @@ class HostRead(HostWrite):
     location_id: int | None = None
     source_node: str = ""
     source_id: str = ""
+    icon: str = ""
     last_status: str = "unknown"
     last_checked_at: str | None = None
     last_latency_ms: float | None = None

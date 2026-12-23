@@ -677,6 +677,7 @@ def init_db() -> None:
         _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "hosts", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "hosts", "location_id", "INTEGER")
+        _ensure_column(conn, "hosts", "icon_key", "TEXT NOT NULL DEFAULT ''")
         _migrate_catalog_uniqueness(conn)
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "users", "role", "TEXT NOT NULL DEFAULT 'admin'")
@@ -732,6 +733,8 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "model": row["model"] if "model" in row.keys() else "",
         "source_node": row["source_node"] if "source_node" in row.keys() else "",
         "source_id": row["source_id"] if "source_id" in row.keys() else "",
+        "icon_key": row["icon_key"] if "icon_key" in row.keys() else "",
+        "icon": "",
         "ip_or_hostname": row["ip_or_hostname"],
         "tags": _loads_list(row["tags"]),
         "connection_methods": _normalize_methods(
@@ -958,6 +961,14 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
             ),
         )
     return get_host(host_id)
+
+
+def set_host_icon(host_id: int, icon_key: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE hosts SET icon_key = ? WHERE id = ?",
+            ((icon_key or "").strip(), host_id),
+        )
 
 
 def delete_host(host_id: int) -> bool:
