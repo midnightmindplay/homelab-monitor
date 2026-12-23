@@ -38,7 +38,6 @@ def ssl_context_for_url(url: str) -> ssl.SSLContext:
 
 
 def require_http_url(url: str) -> str:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("Controller URL must start with http:// or https://")
-    return url
+    from app.httpclient import require_safe_url
+
+    return require_safe_url(url)

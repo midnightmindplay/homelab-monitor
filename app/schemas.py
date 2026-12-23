@@ -53,7 +53,7 @@ class ConnectionMethod(BaseModel):
 
 class HostWrite(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    location: str = Field(default="", max_length=120)
+    location: str = Field(default="", max_length=1000)
     device_type: str = Field(default="", max_length=80)
     model: str = Field(default="", max_length=120)
     ip_or_hostname: str = Field(min_length=1, max_length=255)
@@ -107,6 +107,7 @@ class MethodCheckRead(BaseModel):
 
 class HostRead(HostWrite):
     id: int
+    location_id: int | None = None
     source_node: str = ""
     source_id: str = ""
     last_status: str = "unknown"
@@ -132,7 +133,7 @@ DiscoverCategory = Literal[
 
 
 class DiscoverRequest(BaseModel):
-    location: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=1000)
     device_types: list[DiscoverCategory] = Field(min_length=1)
     use_controller: bool = False
     integration: str = Field(default="", max_length=40)
@@ -199,7 +200,7 @@ class DiscoverResult(BaseModel):
 
 class DiscoverImportDevice(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    location: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=1000)
     device_type: str = Field(min_length=1, max_length=80)
     model: str = Field(default="", max_length=120)
     ip_or_hostname: str = Field(min_length=1, max_length=255)
@@ -293,6 +294,7 @@ class CatalogOption(BaseModel):
     name: str
     group_name: str = ""
     parent_id: int | None = None
+    path: str = ""
     created_at: str
 
 
@@ -327,7 +329,7 @@ class CatalogParentUpdate(BaseModel):
 
 class HostReorder(BaseModel):
     ids: list[int] = Field(min_length=1)
-    location: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=1000)
 
 
 class CatalogGroupUpdate(BaseModel):

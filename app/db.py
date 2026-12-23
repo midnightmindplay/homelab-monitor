@@ -56,9 +56,16 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     group_name TEXT NOT NULL DEFAULT '',
     parent_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    UNIQUE(kind, name)
+    created_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_non_location_name
+    ON catalog_options (kind, name)
+    WHERE kind != 'location';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_location_sibling_name
+    ON catalog_options (IFNULL(parent_id, 0), name COLLATE NOCASE)
+    WHERE kind = 'location';
 
 CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
@@ -86,6 +93,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 
 CATALOG_KINDS = ("location", "device_type", "device_type_group")
+LOCATION_PATH_SEP = " / "
 DEFAULT_DEVICE_TYPE_GROUPS = {
     "Network devices": {"ap", "switch", "firewall"},
     "Computer devices": {"server"},
@@ -107,6 +115,11 @@ def utc_now() -> str:
 
 
 def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    allowed_tables = {"hosts", "catalog_options", "users", "sessions", "settings", "check_history"}
+    if table not in allowed_tables or not column.isidentifier():
+        raise ValueError("Invalid schema change")
+    if not all(ch.isalnum() or ch in {" ", "_", "'", "{", "}"} for ch in definition):
+        raise ValueError("Invalid schema change")
     columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
     if column not in columns:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
@@ -120,9 +133,26 @@ def _seed_catalog_from_hosts(conn: sqlite3.Connection) -> None:
             name = (value or "").strip()
             if not name:
                 continue
+            if kind == "location":
+                if _resolve_location(conn, name) is not None:
+                    continue
+                if LOCATION_PATH_SEP in name:
+                    continue
+                if _location_sibling_taken(conn, name, None):
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO catalog_options (kind, name, created_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (kind, name, now),
+                )
+                continue
+            if _catalog_has_name(conn, kind, name):
+                continue
             conn.execute(
                 """
-                INSERT OR IGNORE INTO catalog_options (kind, name, created_at)
+                INSERT INTO catalog_options (kind, name, created_at)
                 VALUES (?, ?, ?)
                 """,
                 (kind, name, now),
@@ -382,6 +412,184 @@ def _require_location_parent(conn: sqlite3.Connection, parent_id: int | None, op
     return parent_id
 
 
+def _location_sibling_taken(
+    conn: sqlite3.Connection,
+    name: str,
+    parent_id: int | None,
+    exclude_id: int | None = None,
+) -> bool:
+    rows = conn.execute(
+        """
+        SELECT id, name FROM catalog_options
+        WHERE kind = 'location' AND IFNULL(parent_id, 0) = IFNULL(?, 0)
+        """,
+        (parent_id,),
+    ).fetchall()
+    needle = name.strip().lower()
+    for row in rows:
+        if exclude_id is not None and int(row["id"]) == exclude_id:
+            continue
+        if str(row["name"] or "").strip().lower() == needle:
+            return True
+    return False
+
+
+def _location_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        f"""
+        SELECT {_catalog_columns()}
+        FROM catalog_options
+        WHERE kind = 'location'
+        """
+    ).fetchall()
+    items = [_catalog_dict(row) for row in rows]
+    return [item for item in items if item is not None]
+
+
+def _location_path_map(conn: sqlite3.Connection) -> dict[int, str]:
+    items = _location_items(conn)
+    by_id = {int(item["id"]): item for item in items}
+    paths: dict[int, str] = {}
+
+    def path_for(option_id: int) -> str:
+        cached = paths.get(option_id)
+        if cached is not None:
+            return cached
+        parts: list[str] = []
+        seen: set[int] = set()
+        current = by_id.get(option_id)
+        while current and int(current["id"]) not in seen:
+            current_id = int(current["id"])
+            seen.add(current_id)
+            parts.append(str(current.get("name") or ""))
+            parent_id = current.get("parent_id")
+            current = by_id.get(int(parent_id)) if parent_id else None
+        value = LOCATION_PATH_SEP.join(reversed(parts))
+        paths[option_id] = value
+        return value
+
+    for item in items:
+        path_for(int(item["id"]))
+    return paths
+
+
+def _resolve_location(conn: sqlite3.Connection, value: str) -> dict[str, Any] | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    items = _order_location_rows(_location_items(conn))
+    paths = _location_path_map(conn)
+    for item in items:
+        path = paths.get(int(item["id"]), item["name"])
+        if path == text:
+            return {**item, "path": path}
+    lowered = text.lower()
+    path_matches = [
+        item for item in items if paths.get(int(item["id"]), item["name"]).lower() == lowered
+    ]
+    if len(path_matches) == 1:
+        item = path_matches[0]
+        return {**item, "path": paths.get(int(item["id"]), item["name"])}
+    name_matches = [item for item in items if str(item.get("name") or "").lower() == lowered]
+    if len(name_matches) == 1:
+        item = name_matches[0]
+        return {**item, "path": paths.get(int(item["id"]), item["name"])}
+    if len(name_matches) > 1:
+        raise ValueError("That location name is used in more than one place. Choose the full location path.")
+    return None
+
+
+def _host_location_fields(conn: sqlite3.Connection, value: str) -> tuple[int | None, str]:
+    text = (value or "").strip()
+    if not text:
+        return None, ""
+    item = _resolve_location(conn, text)
+    if item is None:
+        raise ValueError(f"{text} is not a configured location")
+    return int(item["id"]), str(item["path"])
+
+
+def _rewrite_host_location_paths(conn: sqlite3.Connection) -> None:
+    paths = _location_path_map(conn)
+    for option_id, path in paths.items():
+        conn.execute(
+            "UPDATE hosts SET location = ? WHERE location_id = ?",
+            (path, option_id),
+        )
+
+
+def _migrate_catalog_uniqueness(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_options'"
+    ).fetchone()
+    sql = str(row["sql"] or "") if row else ""
+    compact = "".join(sql.split()).upper()
+    if "UNIQUE(KIND,NAME)" in compact:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.executescript(
+            """
+            CREATE TABLE catalog_options_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                group_name TEXT NOT NULL DEFAULT '',
+                parent_id INTEGER,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO catalog_options_new (id, kind, name, group_name, parent_id, sort_order, created_at)
+            SELECT id, kind, name, COALESCE(group_name, ''), parent_id, COALESCE(sort_order, 0), created_at
+            FROM catalog_options;
+            DROP TABLE catalog_options;
+            ALTER TABLE catalog_options_new RENAME TO catalog_options;
+            """
+        )
+        conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_non_location_name
+            ON catalog_options (kind, name)
+            WHERE kind != 'location'
+        """
+    )
+    conn.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_location_sibling_name
+            ON catalog_options (IFNULL(parent_id, 0), name COLLATE NOCASE)
+            WHERE kind = 'location'
+        """
+    )
+
+
+def _migrate_host_locations(conn: sqlite3.Connection) -> None:
+    rows = conn.execute("SELECT id, location, location_id FROM hosts").fetchall()
+    paths = _location_path_map(conn)
+    for row in rows:
+        location_id = row["location_id"] if "location_id" in row.keys() else None
+        current = str(row["location"] or "").strip()
+        item = None
+        if location_id not in (None, ""):
+            path = paths.get(int(location_id))
+            if path:
+                item = {"id": int(location_id), "path": path}
+        if item is None and current:
+            try:
+                item = _resolve_location(conn, current)
+            except ValueError:
+                item = None
+        if item is None:
+            continue
+        conn.execute(
+            "UPDATE hosts SET location_id = ?, location = ? WHERE id = ?",
+            (int(item["id"]), str(item["path"]), int(row["id"])),
+        )
+
+
+def resolve_location_ref(value: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        return _resolve_location(conn, value)
+
+
 def _next_catalog_sort(
     conn: sqlite3.Connection,
     kind: str,
@@ -428,11 +636,17 @@ def _next_catalog_sort(
     return int(row["max_sort"] or 0) + 1
 
 
-def _next_host_sort(conn: sqlite3.Connection, location: str) -> int:
-    row = conn.execute(
-        "SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM hosts WHERE location = ?",
-        (location,),
-    ).fetchone()
+def _next_host_sort(conn: sqlite3.Connection, location: str, location_id: int | None = None) -> int:
+    if location_id is not None:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM hosts WHERE location_id = ?",
+            (location_id,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM hosts WHERE location = ?",
+            (location,),
+        ).fetchone()
     return int(row["max_sort"] or 0) + 1
 
 
@@ -462,6 +676,8 @@ def init_db() -> None:
         _ensure_column(conn, "catalog_options", "parent_id", "INTEGER")
         _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "hosts", "sort_order", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "hosts", "location_id", "INTEGER")
+        _migrate_catalog_uniqueness(conn)
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "users", "role", "TEXT NOT NULL DEFAULT 'admin'")
         _ensure_column(conn, "users", "view_config", "TEXT NOT NULL DEFAULT '{}'")
@@ -476,6 +692,7 @@ def init_db() -> None:
         _seed_catalog_from_hosts(conn)
         _seed_device_type_groups(conn)
         _ensure_discovered_group(conn)
+        _migrate_host_locations(conn)
     _restrict_db_permissions()
 
 
@@ -510,6 +727,7 @@ def row_to_host(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "location": row["location"],
+        "location_id": int(row["location_id"]) if "location_id" in row.keys() and row["location_id"] not in (None, "") else None,
         "device_type": row["device_type"] if "device_type" in row.keys() else "",
         "model": row["model"] if "model" in row.keys() else "",
         "source_node": row["source_node"] if "source_node" in row.keys() else "",
@@ -632,7 +850,7 @@ def list_hosts() -> list[dict[str, Any]]:
             SELECT hosts.* FROM hosts
             LEFT JOIN catalog_options
               ON catalog_options.kind = 'location'
-             AND catalog_options.name = hosts.location
+             AND catalog_options.id = hosts.location_id
             ORDER BY COALESCE(catalog_options.sort_order, 9999) ASC,
                      hosts.sort_order ASC,
                      hosts.name COLLATE NOCASE
@@ -650,17 +868,18 @@ def get_host(host_id: int) -> dict[str, Any] | None:
 def create_host(payload: dict[str, Any]) -> dict[str, Any]:
     now = utc_now()
     with connect() as conn:
-        location = payload.get("location") or ""
+        location_id, location = _host_location_fields(conn, payload.get("location") or "")
         cursor = conn.execute(
             """
             INSERT INTO hosts (
-                name, location, device_type, model, source_node, source_id, ip_or_hostname, tags,
+                name, location, location_id, device_type, model, source_node, source_id, ip_or_hostname, tags,
                 connection_methods, poll_interval_seconds, sort_order, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["name"],
                 location,
+                location_id,
                 payload.get("device_type") or "",
                 payload.get("model") or "",
                 payload.get("source_node") or "",
@@ -669,7 +888,7 @@ def create_host(payload: dict[str, Any]) -> dict[str, Any]:
                 json.dumps(payload.get("tags") or []),
                 json.dumps(_normalize_methods(payload.get("connection_methods") or [])),
                 60,
-                _next_host_sort(conn, location),
+                _next_host_sort(conn, location, location_id),
                 now,
                 now,
             ),
@@ -696,11 +915,13 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
     ]
     reset_status = address_changed or methods_changed
     with connect() as conn:
+        location_id, location = _host_location_fields(conn, payload.get("location") or "")
         conn.execute(
             """
             UPDATE hosts SET
                 name = ?,
                 location = ?,
+                location_id = ?,
                 device_type = ?,
                 model = ?,
                 source_node = ?,
@@ -718,7 +939,8 @@ def update_host(host_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
             """,
             (
                 payload["name"],
-                payload.get("location") or "",
+                location,
+                location_id,
                 payload.get("device_type") or "",
                 payload.get("model") or "",
                 payload["source_node"] if "source_node" in payload else existing.get("source_node") or "",
@@ -851,7 +1073,19 @@ def list_catalog(kind: str) -> list[dict[str, Any]]:
     items = [_catalog_dict(row) for row in rows]
     items = [item for item in items if item is not None]
     if kind == "location":
-        return _order_location_rows(items)
+        ordered = _order_location_rows(items)
+        by_id = {int(item["id"]): item for item in ordered}
+        for item in ordered:
+            parts: list[str] = []
+            seen: set[int] = set()
+            current = item
+            while current and int(current["id"]) not in seen:
+                seen.add(int(current["id"]))
+                parts.append(str(current.get("name") or ""))
+                parent_id = current.get("parent_id")
+                current = by_id.get(int(parent_id)) if parent_id else None
+            item["path"] = LOCATION_PATH_SEP.join(reversed(parts))
+        return ordered
     return items
 
 
@@ -865,6 +1099,10 @@ def list_catalogs() -> dict[str, list[dict[str, Any]]]:
 
 def catalog_names(kind: str) -> set[str]:
     return {item["name"] for item in list_catalog(kind)}
+
+
+def catalog_location_paths() -> list[str]:
+    return [item.get("path") or item["name"] for item in list_catalog("location")]
 
 
 def reorder_catalog(
@@ -936,9 +1174,12 @@ def reorder_hosts(ids: list[int], location: str) -> list[dict[str, Any]]:
     if len(ids) != len(set(ids)):
         raise ValueError("Order contains duplicate items")
     with connect() as conn:
+        item = _resolve_location(conn, location)
+        if item is None:
+            raise ValueError("That location does not exist")
         rows = conn.execute(
-            "SELECT id FROM hosts WHERE location = ?",
-            (location,),
+            "SELECT id FROM hosts WHERE location_id = ?",
+            (int(item["id"]),),
         ).fetchall()
         current_ids = {int(row["id"]) for row in rows}
         if set(ids) != current_ids:
@@ -957,9 +1198,6 @@ def add_catalog_option(
     group_name: str = "",
     parent_id: int | None = None,
 ) -> dict[str, Any]:
-    existing = {item.lower() for item in catalog_names(kind)}
-    if name.lower() in existing:
-        raise ValueError("That option already exists")
     group_name = (group_name or "").strip()
     if kind == "device_type":
         if not group_name:
@@ -975,6 +1213,10 @@ def add_catalog_option(
     with connect() as conn:
         if kind == "location":
             parent_id = _require_location_parent(conn, parent_id)
+            if _location_sibling_taken(conn, name, parent_id):
+                raise ValueError("That option already exists")
+        elif _catalog_has_name(conn, kind, name):
+            raise ValueError("That option already exists")
         cursor = conn.execute(
             """
             INSERT INTO catalog_options (kind, name, group_name, parent_id, sort_order, created_at)
@@ -990,27 +1232,37 @@ def add_catalog_option(
     item = _catalog_dict(row)
     if item is None:
         raise ValueError("Could not save that option")
+    if kind == "location":
+        with connect() as conn:
+            paths = _location_path_map(conn)
+        item["path"] = paths.get(int(item["id"]), item["name"])
     return item
 
 
 def update_location_parent(option_id: int, parent_id: int | None) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute(
-            "SELECT id FROM catalog_options WHERE id = ? AND kind = 'location'",
+            "SELECT id, name FROM catalog_options WHERE id = ? AND kind = 'location'",
             (option_id,),
         ).fetchone()
         if row is None:
             return None
         parent_id = _require_location_parent(conn, parent_id, option_id)
+        if _location_sibling_taken(conn, row["name"], parent_id, exclude_id=option_id):
+            raise ValueError("That option already exists")
         conn.execute(
             "UPDATE catalog_options SET parent_id = ?, sort_order = ? WHERE id = ?",
             (parent_id, _next_catalog_sort(conn, "location", parent_id=parent_id), option_id),
         )
+        _rewrite_host_location_paths(conn)
         updated = conn.execute(
             f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
-    return _catalog_dict(updated)
+        item = _catalog_dict(updated)
+        if item is not None:
+            item["path"] = _location_path_map(conn).get(int(item["id"]), item["name"])
+        return item
 
 
 def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] | None:
@@ -1036,7 +1288,11 @@ def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] 
     return item
 
 
-def _catalog_replacements(conn: sqlite3.Connection, kind: str, name: str) -> list[str]:
+def _catalog_replacements(conn: sqlite3.Connection, kind: str, option_id: int, name: str) -> list[str]:
+    if kind == "location":
+        paths = _location_path_map(conn)
+        ordered = _order_location_rows(_location_items(conn))
+        return [paths.get(int(item["id"]), item["name"]) for item in ordered if int(item["id"]) != option_id]
     rows = conn.execute(
         """
         SELECT name FROM catalog_options
@@ -1046,6 +1302,25 @@ def _catalog_replacements(conn: sqlite3.Connection, kind: str, name: str) -> lis
         (kind, name),
     ).fetchall()
     return [row["name"] for row in rows]
+
+
+def _reparent_location_children(conn: sqlite3.Connection, option_id: int, parent_id: int | None) -> None:
+    children = conn.execute(
+        """
+        SELECT id, name FROM catalog_options
+        WHERE kind = 'location' AND parent_id = ?
+        """,
+        (option_id,),
+    ).fetchall()
+    for child in children:
+        if _location_sibling_taken(conn, child["name"], parent_id, exclude_id=option_id):
+            raise ValueError(
+                f"Cannot delete this location because {child['name']} would match another location at the next level up"
+            )
+    conn.execute(
+        "UPDATE catalog_options SET parent_id = ? WHERE kind = 'location' AND parent_id = ?",
+        (parent_id, option_id),
+    )
 
 
 def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = None) -> bool:
@@ -1063,7 +1338,10 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
             return False
         name = row["name"]
         parent_id = _normalize_parent_id(row["parent_id"] if "parent_id" in row.keys() else None)
-        replacements = _catalog_replacements(conn, kind, name)
+        replacements = _catalog_replacements(conn, kind, option_id, name)
+        display_name = name
+        if kind == "location":
+            display_name = _location_path_map(conn).get(option_id, name)
         if kind == "device_type_group":
             in_use = conn.execute(
                 """
@@ -1074,6 +1352,12 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
                 (name,),
             ).fetchone()
             assigned_to = "device types"
+        elif kind == "location":
+            in_use = conn.execute(
+                "SELECT 1 FROM hosts WHERE location_id = ? LIMIT 1",
+                (option_id,),
+            ).fetchone()
+            assigned_to = "devices"
         else:
             in_use = conn.execute(
                 f"SELECT 1 FROM hosts WHERE {column} = ? LIMIT 1",
@@ -1082,29 +1366,41 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
             assigned_to = "devices"
         if in_use:
             if not reassign_to:
-                raise CatalogInUseError(name, replacements, assigned_to)
-            if reassign_to == name or reassign_to not in replacements:
-                raise ValueError("Choose a different existing option to reassign to")
-            if kind == "device_type_group":
+                raise CatalogInUseError(display_name, replacements, assigned_to)
+            if kind == "location":
+                target = _resolve_location(conn, reassign_to)
+                if target is None or int(target["id"]) == option_id:
+                    raise ValueError("Choose a different existing option to reassign to")
                 conn.execute(
                     """
-                    UPDATE catalog_options
-                    SET group_name = ?
-                    WHERE kind = 'device_type' AND group_name = ?
+                    UPDATE hosts
+                    SET location_id = ?, location = ?, updated_at = ?
+                    WHERE location_id = ?
                     """,
-                    (reassign_to, name),
+                    (int(target["id"]), str(target["path"]), utc_now(), option_id),
                 )
             else:
-                conn.execute(
-                    f"UPDATE hosts SET {column} = ?, updated_at = ? WHERE {column} = ?",
-                    (reassign_to, utc_now(), name),
-                )
+                if reassign_to == name or reassign_to not in replacements:
+                    raise ValueError("Choose a different existing option to reassign to")
+                if kind == "device_type_group":
+                    conn.execute(
+                        """
+                        UPDATE catalog_options
+                        SET group_name = ?
+                        WHERE kind = 'device_type' AND group_name = ?
+                        """,
+                        (reassign_to, name),
+                    )
+                else:
+                    conn.execute(
+                        f"UPDATE hosts SET {column} = ?, updated_at = ? WHERE {column} = ?",
+                        (reassign_to, utc_now(), name),
+                    )
         if kind == "location":
-            conn.execute(
-                "UPDATE catalog_options SET parent_id = ? WHERE kind = 'location' AND parent_id = ?",
-                (parent_id, option_id),
-            )
+            _reparent_location_children(conn, option_id, parent_id)
         conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
+        if kind == "location":
+            _rewrite_host_location_paths(conn)
         return True
 
 

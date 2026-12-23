@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import subprocess
 import threading
 import time
+from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -226,8 +228,23 @@ def _request_path(request: Request) -> str:
 def _request_is_secure(request: Request) -> bool:
     if request.scope.get("scheme") == "https":
         return True
+    if (os.environ.get("HOMELAB_TRUST_PROXY") or "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
     forwarded = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
     return forwarded == "https"
+
+
+def _same_origin(request: Request) -> bool:
+    host = (request.headers.get("host") or "").strip()
+    origin = (request.headers.get("origin") or "").strip()
+    if origin:
+        parsed = urlparse(origin)
+        return parsed.scheme in {"http", "https"} and parsed.netloc == host
+    referer = (request.headers.get("referer") or "").strip()
+    if referer:
+        parsed = urlparse(referer)
+        return parsed.scheme in {"http", "https"} and parsed.netloc == host
+    return True
 
 
 def _client_key(request: Request) -> str:
@@ -257,6 +274,18 @@ async def disable_ui_cache(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
     return response
 
 
@@ -266,6 +295,8 @@ async def require_login(request: Request, call_next):
     if host and not HOST_RE.fullmatch(host):
         return JSONResponse({"detail": "Invalid Host header"}, status_code=400)
     path = _request_path(request)
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and path.startswith("/api/") and not _same_origin(request):
+        return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
     if path in {"/", "/help"} or path.startswith("/static/") or path in PUBLIC_API_PATHS:
         return await call_next(request)
     user = auth.user_from_request(request)
@@ -396,6 +427,7 @@ def auth_change_password(request: Request, payload: ChangePasswordRequest) -> JS
         raise HTTPException(status_code=401, detail="Login required")
     if not payload.current_password:
         raise HTTPException(status_code=400, detail="Current password is required")
+    _enforce_auth_rate_limit(request)
     try:
         auth.change_password(user["id"], payload.current_password, payload.new_password)
     except ValueError as exc:
@@ -443,6 +475,7 @@ def create_user(request: Request, payload: CreateUserRequest) -> dict:
 @app.put("/api/users/{user_id}/password")
 def admin_set_password(user_id: int, request: Request, payload: AdminPasswordRequest) -> JSONResponse:
     admin = _require_admin(request)
+    _enforce_auth_rate_limit(request)
     try:
         auth.set_password(user_id, payload.new_password)
     except ValueError as exc:
@@ -531,7 +564,7 @@ def meta() -> MetaResponse:
     catalogs = db.list_catalogs()
     tags = sorted({tag for host in hosts for tag in host["tags"]}, key=str.lower)
     return MetaResponse(
-        locations=[item["name"] for item in catalogs["locations"]],
+        locations=db.catalog_location_paths(),
         device_types=[item["name"] for item in catalogs["device_types"]],
         tags=tags,
         connection_types=CONNECTION_TYPES,
@@ -539,21 +572,24 @@ def meta() -> MetaResponse:
 
 
 def _validate_host_catalogs(payload: HostWrite) -> None:
-    checks = (
-        ("location", payload.location, "locations"),
-        ("device_type", payload.device_type, "device types"),
-    )
-    for kind, value, label in checks:
-        if not value:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Select a {kind.replace('_', ' ')} from Config first",
-            )
-        if value not in db.catalog_names(kind):
-            raise HTTPException(
-                status_code=400,
-                detail=f"{value} is not a configured {label[:-1] if label.endswith('s') else label}",
-            )
+    if not payload.location:
+        raise HTTPException(status_code=400, detail="Select a location from Config first")
+    try:
+        location = db.resolve_location_ref(payload.location)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if location is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{payload.location} is not a configured location",
+        )
+    if not payload.device_type:
+        raise HTTPException(status_code=400, detail="Select a device type from Config first")
+    if payload.device_type not in db.catalog_names("device_type"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{payload.device_type} is not a configured device type",
+        )
 
 
 @app.get("/api/catalogs", response_model=CatalogResponse)
@@ -614,7 +650,7 @@ def delete_catalog_option(
     catalog_key: str,
     option_id: int,
     request: Request,
-    reassign_to: str | None = Query(default=None, max_length=120),
+    reassign_to: str | None = Query(default=None, max_length=1000),
 ) -> Response:
     _require_admin(request)
     kind = CATALOG_KIND_MAP.get(catalog_key)
@@ -654,7 +690,10 @@ def topology() -> dict:
 def create_host(payload: HostWrite, request: Request) -> dict:
     _require_admin(request)
     _validate_host_catalogs(payload)
-    return db.create_host(host_to_write_dict(payload))
+    try:
+        return db.create_host(host_to_write_dict(payload))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _ensure_discover_catalogs(categories: list[str]) -> None:
@@ -845,7 +884,11 @@ def test_controller(request: Request) -> dict:
 @app.post("/api/hosts/discover", response_model=DiscoverResult)
 def discover_hosts(payload: DiscoverRequest, request: Request) -> dict:
     _require_admin(request)
-    if payload.location not in db.catalog_names("location"):
+    try:
+        location = db.resolve_location_ref(payload.location)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if location is None:
         raise HTTPException(
             status_code=400,
             detail=f"{payload.location} is not a configured location",
@@ -896,7 +939,7 @@ def discover_hosts(payload: DiscoverRequest, request: Request) -> dict:
             {
                 "name": device["name"],
                 "ip_or_hostname": address,
-                "location": payload.location,
+                "location": location["path"],
                 "device_type": type_name,
                 "model": device.get("model") or "",
                 "source_node": device.get("node") or "",
@@ -932,7 +975,11 @@ def import_discovered_hosts(payload: DiscoverImportRequest, request: Request) ->
     added = []
     skipped = []
     for device in payload.devices:
-        if device.location not in db.catalog_names("location"):
+        try:
+            resolved_location = db.resolve_location_ref(device.location)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if resolved_location is None:
             raise HTTPException(
                 status_code=400,
                 detail=f"{device.location} is not a configured location",
@@ -948,7 +995,7 @@ def import_discovered_hosts(payload: DiscoverImportRequest, request: Request) ->
         created = db.create_host(
             {
                 "name": device.name,
-                "location": device.location,
+                "location": resolved_location["path"],
                 "device_type": device.device_type,
                 "model": device.model,
                 "source_node": device.source_node,
@@ -1003,7 +1050,10 @@ def get_host(host_id: int) -> dict:
 def update_host(host_id: int, payload: HostWrite, request: Request) -> dict:
     _require_admin(request)
     _validate_host_catalogs(payload)
-    host = db.update_host(host_id, host_to_write_dict(payload))
+    try:
+        host = db.update_host(host_id, host_to_write_dict(payload))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if host is None:
         raise HTTPException(status_code=404, detail="Host not found")
     return host

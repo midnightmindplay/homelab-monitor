@@ -10,6 +10,7 @@ import urllib.request
 from typing import Any
 
 from app.discover import cidr_from_address_mask
+from app.httpclient import read_limited, urlopen
 from app.tls import require_http_url, ssl_context_for_url
 from app.unifi import UnifiError, client_from_settings
 
@@ -304,13 +305,15 @@ def _request(
         raise VendorError(str(exc)) from exc
     request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS, context=ssl_context_for_url(url)) as response:
-            raw = response.read().decode()
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS, context=ssl_context_for_url(url)) as response:
+            raw = read_limited(response).decode()
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors="replace")
+        detail = read_limited(exc).decode(errors="replace")
         raise VendorError(f"Controller request failed with HTTP {exc.code}: {detail[:240]}") from exc
     except urllib.error.URLError as exc:
         raise VendorError(f"Could not reach the controller at {url}") from exc
+    except ValueError as exc:
+        raise VendorError(str(exc)) from exc
     if not raw:
         return {}
     try:

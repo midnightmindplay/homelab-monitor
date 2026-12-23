@@ -13,6 +13,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+
+from app.httpclient import MAX_ARCHIVE_BYTES, read_limited, urlopen
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -71,16 +73,16 @@ def _github_headers() -> dict[str, str]:
 
 def _github_json(path: str) -> object:
     request = urllib.request.Request(f"{GITHUB_API}{path}", headers=_github_headers())
-    with urllib.request.urlopen(request, timeout=12) as response:
-        return json.loads(response.read().decode("utf-8"))
+    with urlopen(request, timeout=12) as response:
+        return json.loads(read_limited(response).decode("utf-8"))
 
 
 def _github_text(path: str) -> str:
     headers = _github_headers()
     headers["Accept"] = "application/vnd.github.raw"
     request = urllib.request.Request(f"{GITHUB_API}{path}", headers=headers)
-    with urllib.request.urlopen(request, timeout=12) as response:
-        return response.read().decode("utf-8")
+    with urlopen(request, timeout=12) as response:
+        return read_limited(response).decode("utf-8")
 
 
 NOTE_SECTIONS = (
@@ -231,16 +233,13 @@ def _download_tag_archive(tag: str, destination: Path) -> None:
     tag = _safe_tag(tag)
     url = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/archive/refs/tags/{tag}.tar.gz"
     request = urllib.request.Request(url, headers=_github_headers())
-    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as handle:
-        shutil.copyfileobj(response, handle)
+    with urlopen(request, timeout=60) as response, destination.open("wb") as handle:
+        handle.write(read_limited(response, MAX_ARCHIVE_BYTES))
 
 
 def _extract_archive(archive: Path, destination: Path) -> Path:
     with tarfile.open(archive, "r:gz") as tar:
-        try:
-            tar.extractall(destination, filter="data")
-        except TypeError:
-            tar.extractall(destination)
+        tar.extractall(destination, filter="data")
     children = [path for path in destination.iterdir() if path.is_dir()]
     if len(children) != 1:
         raise RuntimeError("The release archive did not contain a single project directory.")

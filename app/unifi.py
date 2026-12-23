@@ -11,6 +11,7 @@ import urllib.request
 from typing import Any
 
 from app.discover import classify_device, default_gateway, local_ipv4_addresses
+from app.httpclient import read_limited, urlopen
 from app.tls import require_http_url, ssl_context_for_url
 
 DEFAULT_CONTROLLER_URL = "https://192.168.1.1"
@@ -88,21 +89,23 @@ class UnifiClient:
             method=method,
         )
         try:
-            with urllib.request.urlopen(
+            with urlopen(
                 request,
                 timeout=REQUEST_TIMEOUT_SECONDS,
                 context=ssl_context_for_url(self.url),
             ) as response:
-                raw = response.read().decode("utf-8")
+                raw = read_limited(response).decode("utf-8")
                 cookie = response.headers.get("Set-Cookie")
                 csrf = response.headers.get("X-Updated-Csrf-Token") or response.headers.get(
                     "X-Csrf-Token"
                 )
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
+            detail = read_limited(exc).decode("utf-8", errors="replace")
             raise UnifiError(_error_message(exc.code, detail)) from exc
         except urllib.error.URLError as exc:
             raise UnifiError(f"Could not reach the UniFi controller at {self.url}") from exc
+        except ValueError as exc:
+            raise UnifiError(str(exc)) from exc
         if cookie:
             self._cookie = cookie.split(";", 1)[0]
         if csrf:

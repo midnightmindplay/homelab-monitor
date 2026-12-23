@@ -626,7 +626,7 @@ function dashboardLocationGroups(hosts) {
     if (!groups.has(location)) groups.set(location, []);
     groups.get(location).push(host);
   }
-  const locationOrder = (state.catalogs.locations || []).map((item) => item.name);
+  const locationOrder = (state.catalogs.locations || []).map((item) => locationKey(item));
   return [...groups.entries()].sort(([a], [b]) => {
     const left = locationOrder.indexOf(a);
     const right = locationOrder.indexOf(b);
@@ -738,12 +738,12 @@ function renderDashboardLocationCard(location, hosts, { selectable = false, comp
 }
 
 function locationFullName(locationName) {
-  const item = locationItemByName(locationName);
-  return item ? locationPathLabel(item) : locationName;
+  const item = locationItemByKey(locationName);
+  return item ? locationKey(item) : locationName;
 }
 
 function locationRootName(locationName) {
-  const item = locationItemByName(locationName);
+  const item = locationItemByKey(locationName);
   if (!item) return locationName;
   const byId = locationByIdMap();
   let current = item;
@@ -932,28 +932,73 @@ function hostsByLocationName(hosts) {
   return groups;
 }
 
+function locationKey(itemOrValue) {
+  if (itemOrValue && typeof itemOrValue === "object") {
+    return itemOrValue.path || locationPathLabel(itemOrValue);
+  }
+  const item = locationItemByKey(itemOrValue);
+  return item ? item.path || locationPathLabel(item) : String(itemOrValue || "");
+}
+
+function locationItemByKey(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const items = state.catalogs.locations || [];
+  const byPath = items.find((item) => (item.path || locationPathLabel(item)) === text);
+  if (byPath) return byPath;
+  const byName = items.filter((item) => item.name === text);
+  return byName.length === 1 ? byName[0] : null;
+}
+
 function locationItemByName(name) {
-  return (state.catalogs.locations || []).find((item) => item.name === name) || null;
+  return locationItemByKey(name);
+}
+
+function canonicalLocationKey(value) {
+  const item = locationItemByKey(value);
+  return item ? locationKey(item) : String(value || "");
+}
+
+function migrateSavedLocationKeys() {
+  const mapSet = (values) => new Set([...(values || [])].map((value) => canonicalLocationKey(value)));
+  state.collapsedDashboardLocations = mapSet(state.collapsedDashboardLocations);
+  state.collapsedDevicesLocations = mapSet(state.collapsedDevicesLocations);
+  state.collapsedConfigLocations = mapSet(state.collapsedConfigLocations);
+  if (state.topologyLocations) state.topologyLocations = mapSet(state.topologyLocations);
+  if (state.dashboardLocation) state.dashboardLocation = canonicalLocationKey(state.dashboardLocation);
+  const remapPrefixed = (values) =>
+    new Set(
+      [...(values || [])].map((key) => {
+        const index = String(key).indexOf("::");
+        if (index === -1) return key;
+        return `${canonicalLocationKey(String(key).slice(0, index))}::${String(key).slice(index + 2)}`;
+      })
+    );
+  state.expandedDeviceTypes = remapPrefixed(state.expandedDeviceTypes);
+  state.collapsedConfigDeviceTypes = remapPrefixed(state.collapsedConfigDeviceTypes);
 }
 
 function expandDevicesLocationPath(locationName) {
   const byId = locationByIdMap();
-  let current = locationItemByName(locationName);
+  let current = locationItemByKey(locationName);
   const seen = new Set();
   state.collapsedDevicesLocations.delete(locationName);
+  state.collapsedDevicesLocations.delete(canonicalLocationKey(locationName));
   while (current && !seen.has(current.id)) {
     seen.add(current.id);
+    state.collapsedDevicesLocations.delete(locationKey(current));
     state.collapsedDevicesLocations.delete(current.name);
     current = current.parent_id ? byId[current.parent_id] : null;
   }
 }
 
 function locationSubtreeHosts(locationName, hostsByLoc) {
-  const item = locationItemByName(locationName);
-  const hosts = [...(hostsByLoc.get(locationName) || [])];
+  const item = locationItemByKey(locationName);
+  const key = item ? locationKey(item) : locationName;
+  const hosts = [...(hostsByLoc.get(key) || [])];
   if (!item) return hosts;
   for (const child of locationChildren(item.id)) {
-    hosts.push(...locationSubtreeHosts(child.name, hostsByLoc));
+    hosts.push(...locationSubtreeHosts(locationKey(child), hostsByLoc));
   }
   return hosts;
 }
@@ -979,22 +1024,24 @@ function renderDevicesTypeBlocks(group, items) {
     .join("");
 }
 
-function renderDevicesLocationGroup(locationName, hostsByLoc, depth = 0) {
+function renderDevicesLocationGroup(locationRef, hostsByLoc, depth = 0) {
+  const item = locationRef && typeof locationRef === "object" ? locationRef : locationItemByKey(locationRef);
+  const locationName = item ? locationKey(item) : String(locationRef || "");
+  const displayName = item ? item.name : locationName;
   const subtree = locationSubtreeHosts(locationName, hostsByLoc);
   if (!subtree.length) return "";
   const collapsed = state.collapsedDevicesLocations.has(locationName);
-  const item = locationItemByName(locationName);
   const childHtml = item
     ? locationChildren(item.id)
-        .map((child) => renderDevicesLocationGroup(child.name, hostsByLoc, depth + 1))
+        .map((child) => renderDevicesLocationGroup(child, hostsByLoc, depth + 1))
         .join("")
     : "";
   const direct = hostsByLoc.get(locationName) || [];
   return `
     <section class="group device-location${depth ? " nested" : ""}${collapsed ? " collapsed" : ""}" style="--location-depth: ${depth}">
       <h2>
-        <button type="button" class="catalog-collapse" data-collapse-devices-location="${escapeHtml(locationName)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(locationName)}">${collapsed ? "▸" : "▾"}</button>
-        <span>${escapeHtml(locationName)} (${subtree.length})</span>
+        <button type="button" class="catalog-collapse" data-collapse-devices-location="${escapeHtml(locationName)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(displayName)}">${collapsed ? "▸" : "▾"}</button>
+        <span>${escapeHtml(displayName)} (${subtree.length})</span>
       </h2>
       <div class="device-location-body"${collapsed ? " hidden" : ""}>
         ${direct.length ? renderDevicesTypeBlocks(locationName, direct) : ""}
@@ -1006,12 +1053,12 @@ function renderDevicesLocationGroup(locationName, hostsByLoc, depth = 0) {
 
 function renderDevicesLocationTree(hosts) {
   const hostsByLoc = hostsByLocationName(hosts);
-  const known = new Set((state.catalogs.locations || []).map((item) => item.name));
+  const known = new Set((state.catalogs.locations || []).map((item) => locationKey(item)));
   const roots = locationChildren(null)
-    .map((item) => renderDevicesLocationGroup(item.name, hostsByLoc, 0))
+    .map((item) => renderDevicesLocationGroup(item, hostsByLoc, 0))
     .join("");
   const extras = [...hostsByLoc.keys()]
-    .filter((name) => !known.has(name))
+    .filter((name) => !known.has(name) && !locationItemByKey(name))
     .sort((a, b) => a.localeCompare(b))
     .map((name) => renderDevicesLocationGroup(name, hostsByLoc, 0))
     .join("");
@@ -1110,12 +1157,13 @@ function fillLocationSelect(id, selected = "") {
   const select = document.getElementById(id);
   if (!select) return;
   const items = state.catalogs.locations || [];
-  const values = items.length ? items : (state.meta.locations || []).map((name) => ({ name }));
+  const values = items.length ? items : (state.meta.locations || []).map((name) => ({ name, path: name }));
+  const selectedPath = canonicalLocationKey(selected);
   const options = [`<option value="">Select…</option>`].concat(
     values.map((item) => {
       const name = item.name || item;
-      const label = item.id ? locationPathLabel(item) : name;
-      return `<option value="${escapeHtml(name)}" ${name === selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
+      const path = item.id ? locationKey(item) : name;
+      return `<option value="${escapeHtml(path)}" ${path === selectedPath || path === selected ? "selected" : ""}>${escapeHtml(path)}</option>`;
     })
   );
   select.innerHTML = options.join("");
@@ -1750,24 +1798,26 @@ function renderConfigLocationTypeBlocks(location, hosts) {
     .join("");
 }
 
-function renderConfigLocationGroup(locationName, hostsByLoc, depth = 0) {
+function renderConfigLocationGroup(locationRef, hostsByLoc, depth = 0) {
+  const item = locationRef && typeof locationRef === "object" ? locationRef : locationItemByKey(locationRef);
+  const locationName = item ? locationKey(item) : String(locationRef || "");
+  const displayName = item ? item.name : locationName;
   const subtree = locationSubtreeHosts(locationName, hostsByLoc);
   if (!subtree.length) return "";
   const locationCollapsed = state.collapsedConfigLocations.has(locationName);
-  const item = locationItemByName(locationName);
   const direct = hostsByLoc.get(locationName) || [];
   const childHtml = item
     ? locationChildren(item.id)
-        .map((child) => renderConfigLocationGroup(child.name, hostsByLoc, depth + 1))
+        .map((child) => renderConfigLocationGroup(child, hostsByLoc, depth + 1))
         .join("")
     : "";
   const canDrag = Boolean(item);
   return `
     <section class="config-location-group${depth ? " nested" : ""}${locationCollapsed ? " collapsed" : ""}" style="--location-depth: ${depth}"${canDrag ? ` draggable="true" data-sort-item data-sort-id="${escapeHtml(locationName)}"` : ""} data-sort-location="${escapeHtml(locationName)}">
       <h4>
-        <button type="button" class="catalog-collapse" data-collapse-location="${escapeHtml(locationName)}" aria-expanded="${locationCollapsed ? "false" : "true"}" aria-label="${locationCollapsed ? "Expand" : "Collapse"} ${escapeHtml(locationName)}">${locationCollapsed ? "▸" : "▾"}</button>
+        <button type="button" class="catalog-collapse" data-collapse-location="${escapeHtml(locationName)}" aria-expanded="${locationCollapsed ? "false" : "true"}" aria-label="${locationCollapsed ? "Expand" : "Collapse"} ${escapeHtml(displayName)}">${locationCollapsed ? "▸" : "▾"}</button>
         ${canDrag ? `<span class="drag-handle" aria-hidden="true">⋮⋮</span>` : ""}
-        ${escapeHtml(locationName)} (${subtree.length})
+        ${escapeHtml(displayName)} (${subtree.length})
       </h4>
       <div class="config-location-devices" data-sort-list="config-device-types" data-sort-location="${escapeHtml(locationName)}"${locationCollapsed ? " hidden" : ""}>
         ${direct.length ? renderConfigLocationTypeBlocks(locationName, direct) : ""}
@@ -1783,12 +1833,12 @@ function renderConfigLocationGroup(locationName, hostsByLoc, depth = 0) {
 
 function renderConfigLocationTree() {
   const hostsByLoc = hostsByLocationName(state.hosts);
-  const known = new Set((state.catalogs.locations || []).map((item) => item.name));
+  const known = new Set((state.catalogs.locations || []).map((item) => locationKey(item)));
   const roots = locationChildren(null)
-    .map((item) => renderConfigLocationGroup(item.name, hostsByLoc, 0))
+    .map((item) => renderConfigLocationGroup(item, hostsByLoc, 0))
     .join("");
   const extras = [...hostsByLoc.keys()]
-    .filter((name) => !known.has(name))
+    .filter((name) => !known.has(name) && !locationItemByKey(name))
     .sort((a, b) => a.localeCompare(b))
     .map((name) => renderConfigLocationGroup(name, hostsByLoc, 0))
     .join("");
@@ -2134,10 +2184,10 @@ function topologyLocationName(node) {
 }
 
 function topologyLocationChoices() {
-  const names = (state.catalogs.locations || []).map((item) => item.name).filter(Boolean);
+  const names = (state.catalogs.locations || []).map((item) => locationKey(item)).filter(Boolean);
   const seen = new Set(names);
   for (const node of (state.topology && state.topology.nodes) || []) {
-    const location = topologyLocationName(node);
+    const location = canonicalLocationKey(topologyLocationName(node));
     if (!seen.has(location)) {
       seen.add(location);
       names.push(location);
@@ -2156,7 +2206,7 @@ function topologyVisibleNodes(allNodes, selected) {
   const byId = Object.fromEntries(allNodes.map((node) => [node.id, node]));
   const visibleIds = new Set();
   for (const node of allNodes) {
-    if (!selected.has(topologyLocationName(node))) continue;
+    if (!selected.has(canonicalLocationKey(topologyLocationName(node)))) continue;
     visibleIds.add(node.id);
     let current = node;
     const seen = new Set();
@@ -2182,12 +2232,11 @@ function renderTopologyLocationFilter() {
     menu.innerHTML = `<p class="muted">No locations yet.</p>`;
     return;
   }
-  const byName = Object.fromEntries((state.catalogs.locations || []).map((item) => [item.name, item]));
   menu.innerHTML = choices
     .map((location) => {
-      const item = byName[location];
+      const item = locationItemByKey(location);
       const depth = item ? locationDepth(item) : 0;
-      const label = item ? locationPathLabel(item) : location;
+      const label = item ? locationKey(item) : location;
       return `
         <label style="padding-left: ${depth * 14}px">
           <input type="checkbox" data-topology-location="${escapeHtml(location)}" ${selected.has(location) ? "checked" : ""} />
@@ -2393,6 +2442,7 @@ async function refresh() {
     state.hosts = hosts;
     state.meta = meta;
     state.catalogs = catalogs;
+    migrateSavedLocationKeys();
     if (topologyPaneVisible()) {
       state.topology = await api("/api/topology");
     }
@@ -2414,6 +2464,7 @@ async function refresh() {
   state.hosts = hosts;
   state.meta = meta;
   state.catalogs = catalogs;
+  migrateSavedLocationKeys();
   state.controller = controller;
   state.discovery = discovery;
   state.integrations = integrations;
@@ -2659,7 +2710,9 @@ async function persistSort(list) {
     const parentRaw = list.dataset.sortParent || "";
     const parentId = parentRaw ? Number(parentRaw) : null;
     const ids = items.map((item) => {
-      const match = locations.find((entry) => entry.name === item.dataset.sortId);
+      const match = locations.find(
+      (entry) => locationKey(entry) === item.dataset.sortId || String(entry.id) === item.dataset.sortId
+    );
       return match ? match.id : null;
     });
     if (ids.some((id) => id == null)) {
@@ -2888,7 +2941,7 @@ function catalogItemsFor(key) {
 
 function catalogUsage(key, item) {
   if (key === "locations") {
-    return state.hosts.filter((host) => host.location === item.name).length;
+    return state.hosts.filter((host) => host.location_id === item.id || host.location === locationKey(item)).length;
   }
   if (key === "device-types") {
     return state.hosts.filter((host) => host.device_type === item.name).length;
@@ -2971,12 +3024,12 @@ document.getElementById("view-config").addEventListener("click", async (event) =
   const usageCount = catalogUsage(key, item);
   if (usageCount) {
     const replacements = catalogItemsFor(key)
-      .map((entry) => entry.name)
-      .filter((name) => name !== item.name);
+      .map((entry) => (key === "locations" ? locationKey(entry) : entry.name))
+      .filter((name) => name !== (key === "locations" ? locationKey(item) : item.name));
     openReassignDialog({
       key,
       id: item.id,
-      name: item.name,
+      name: key === "locations" ? locationKey(item) : item.name,
       assignedTo: key === "device-type-groups" ? "device types" : "devices",
       replacements,
       usageCount,
