@@ -23,6 +23,7 @@ from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devi
 from app.schemas import (
     CatalogGroupUpdate,
     CatalogOption,
+    CatalogParentUpdate,
     CatalogReorder,
     CatalogResponse,
     CatalogWrite,
@@ -567,7 +568,7 @@ def create_catalog_option(catalog_key: str, payload: CatalogWrite, request: Requ
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
     try:
-        return db.add_catalog_option(kind, payload.name, payload.group)
+        return db.add_catalog_option(kind, payload.name, payload.group, payload.parent_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -579,9 +580,21 @@ def reorder_catalog_options(catalog_key: str, payload: CatalogReorder, request: 
     if kind is None:
         raise HTTPException(status_code=404, detail="Unknown catalog")
     try:
-        return db.reorder_catalog(kind, payload.ids, payload.group)
+        return db.reorder_catalog(kind, payload.ids, payload.group, payload.parent_id, payload.siblings_only)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/catalogs/locations/{option_id}", response_model=CatalogOption)
+def update_location_parent(option_id: int, payload: CatalogParentUpdate, request: Request) -> dict:
+    _require_admin(request)
+    try:
+        updated = db.update_location_parent(option_id, payload.parent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Option not found")
+    return updated
 
 
 @app.put("/api/catalogs/device-types/{option_id}", response_model=CatalogOption)

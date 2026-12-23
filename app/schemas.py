@@ -292,12 +292,14 @@ class CatalogOption(BaseModel):
     kind: str
     name: str
     group_name: str = ""
+    parent_id: int | None = None
     created_at: str
 
 
 class CatalogWrite(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     group: str = Field(default="", max_length=120)
+    parent_id: int | None = None
 
     @field_validator("name", "group")
     @classmethod
@@ -315,6 +317,12 @@ class CatalogWrite(BaseModel):
 class CatalogReorder(BaseModel):
     ids: list[int] = Field(min_length=1)
     group: str = Field(default="", max_length=120)
+    parent_id: int | None = None
+    siblings_only: bool = False
+
+
+class CatalogParentUpdate(BaseModel):
+    parent_id: int | None = None
 
 
 class HostReorder(BaseModel):

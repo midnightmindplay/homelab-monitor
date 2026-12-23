@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
     group_name TEXT NOT NULL DEFAULT '',
+    parent_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE(kind, name)
@@ -306,7 +307,87 @@ def _backfill_sort_orders(conn: sqlite3.Connection) -> None:
                 )
 
 
-def _next_catalog_sort(conn: sqlite3.Connection, kind: str, group_name: str = "") -> int:
+def _catalog_columns() -> str:
+    return "id, kind, name, group_name, parent_id, sort_order, created_at"
+
+
+def _catalog_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    item = dict(row)
+    parent_id = item.get("parent_id")
+    item["parent_id"] = int(parent_id) if parent_id not in (None, "") else None
+    return item
+
+
+def _normalize_parent_id(parent_id: int | None) -> int | None:
+    if parent_id in (None, 0):
+        return None
+    return int(parent_id)
+
+
+def _order_location_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ids = {int(row["id"]) for row in rows}
+    by_parent: dict[int | None, list[dict[str, Any]]] = {}
+    for row in rows:
+        parent_id = row.get("parent_id")
+        if parent_id not in ids:
+            parent_id = None
+        by_parent.setdefault(parent_id, []).append(row)
+    for children in by_parent.values():
+        children.sort(key=lambda item: (int(item.get("sort_order") or 0), str(item.get("name") or "").lower()))
+    ordered: list[dict[str, Any]] = []
+
+    def walk(parent_id: int | None) -> None:
+        for child in by_parent.get(parent_id, []):
+            ordered.append(child)
+            walk(int(child["id"]))
+
+    walk(None)
+    return ordered
+
+
+def _location_descendant_ids(conn: sqlite3.Connection, option_id: int) -> set[int]:
+    found: set[int] = set()
+    pending = [option_id]
+    while pending:
+        current = pending.pop()
+        rows = conn.execute(
+            "SELECT id FROM catalog_options WHERE kind = 'location' AND parent_id = ?",
+            (current,),
+        ).fetchall()
+        for row in rows:
+            child_id = int(row["id"])
+            if child_id not in found:
+                found.add(child_id)
+                pending.append(child_id)
+    return found
+
+
+def _require_location_parent(conn: sqlite3.Connection, parent_id: int | None, option_id: int | None = None) -> int | None:
+    parent_id = _normalize_parent_id(parent_id)
+    if parent_id is None:
+        return None
+    row = conn.execute(
+        "SELECT id FROM catalog_options WHERE id = ? AND kind = 'location'",
+        (parent_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError("That parent location does not exist")
+    if option_id is not None:
+        if parent_id == option_id:
+            raise ValueError("A location cannot be nested under itself")
+        if parent_id in _location_descendant_ids(conn, option_id):
+            raise ValueError("A location cannot be nested under one of its sublocations")
+    return parent_id
+
+
+def _next_catalog_sort(
+    conn: sqlite3.Connection,
+    kind: str,
+    group_name: str = "",
+    parent_id: int | None = None,
+) -> int:
     if kind == "device_type":
         row = conn.execute(
             """
@@ -316,6 +397,25 @@ def _next_catalog_sort(conn: sqlite3.Connection, kind: str, group_name: str = ""
             """,
             (kind, group_name),
         ).fetchone()
+    elif kind == "location":
+        if parent_id is None:
+            row = conn.execute(
+                """
+                SELECT COALESCE(MAX(sort_order), 0) AS max_sort
+                FROM catalog_options
+                WHERE kind = ? AND parent_id IS NULL
+                """,
+                (kind,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT COALESCE(MAX(sort_order), 0) AS max_sort
+                FROM catalog_options
+                WHERE kind = ? AND parent_id = ?
+                """,
+                (kind, parent_id),
+            ).fetchone()
     else:
         row = conn.execute(
             """
@@ -359,6 +459,7 @@ def init_db() -> None:
         _ensure_column(conn, "hosts", "source_id", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "hosts", "poll_interval_seconds", "INTEGER NOT NULL DEFAULT 60")
         _ensure_column(conn, "catalog_options", "group_name", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "catalog_options", "parent_id", "INTEGER")
         _ensure_column(conn, "catalog_options", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "hosts", "sort_order", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "check_history", "method_key", "TEXT NOT NULL DEFAULT ''")
@@ -739,15 +840,19 @@ def save_method_check_result(
 def list_catalog(kind: str) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
-            """
-            SELECT id, kind, name, group_name, sort_order, created_at
+            f"""
+            SELECT {_catalog_columns()}
             FROM catalog_options
             WHERE kind = ?
             ORDER BY sort_order ASC, name COLLATE NOCASE
             """,
             (kind,),
         ).fetchall()
-    return [dict(row) for row in rows]
+    items = [_catalog_dict(row) for row in rows]
+    items = [item for item in items if item is not None]
+    if kind == "location":
+        return _order_location_rows(items)
+    return items
 
 
 def list_catalogs() -> dict[str, list[dict[str, Any]]]:
@@ -762,7 +867,13 @@ def catalog_names(kind: str) -> set[str]:
     return {item["name"] for item in list_catalog(kind)}
 
 
-def reorder_catalog(kind: str, ids: list[int], group_name: str = "") -> list[dict[str, Any]]:
+def reorder_catalog(
+    kind: str,
+    ids: list[int],
+    group_name: str = "",
+    parent_id: int | None = None,
+    siblings_only: bool = False,
+) -> list[dict[str, Any]]:
     if not ids:
         raise ValueError("Provide the new order")
     if len(ids) != len(set(ids)):
@@ -776,6 +887,23 @@ def reorder_catalog(kind: str, ids: list[int], group_name: str = "") -> list[dic
                 """,
                 (kind, group_name),
             ).fetchall()
+        elif kind == "location" and siblings_only:
+            parent_id = _require_location_parent(conn, parent_id)
+            if parent_id is None:
+                rows = conn.execute(
+                    """
+                    SELECT id FROM catalog_options
+                    WHERE kind = 'location' AND parent_id IS NULL
+                    """
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id FROM catalog_options
+                    WHERE kind = 'location' AND parent_id = ?
+                    """,
+                    (parent_id,),
+                ).fetchall()
         else:
             rows = conn.execute(
                 "SELECT id FROM catalog_options WHERE kind = ?",
@@ -823,7 +951,12 @@ def reorder_hosts(ids: list[int], location: str) -> list[dict[str, Any]]:
     return list_hosts()
 
 
-def add_catalog_option(kind: str, name: str, group_name: str = "") -> dict[str, Any]:
+def add_catalog_option(
+    kind: str,
+    name: str,
+    group_name: str = "",
+    parent_id: int | None = None,
+) -> dict[str, Any]:
     existing = {item.lower() for item in catalog_names(kind)}
     if name.lower() in existing:
         raise ValueError("That option already exists")
@@ -833,23 +966,51 @@ def add_catalog_option(kind: str, name: str, group_name: str = "") -> dict[str, 
             raise ValueError("Select a device type group first")
         if group_name not in catalog_names("device_type_group"):
             raise ValueError("That device type group does not exist")
+        parent_id = None
     else:
         group_name = ""
+        if kind != "location":
+            parent_id = None
     now = utc_now()
     with connect() as conn:
+        if kind == "location":
+            parent_id = _require_location_parent(conn, parent_id)
         cursor = conn.execute(
             """
-            INSERT INTO catalog_options (kind, name, group_name, sort_order, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO catalog_options (kind, name, group_name, parent_id, sort_order, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (kind, name, group_name, _next_catalog_sort(conn, kind, group_name), now),
+            (kind, name, group_name, parent_id, _next_catalog_sort(conn, kind, group_name, parent_id), now),
         )
         option_id = int(cursor.lastrowid)
         row = conn.execute(
-            "SELECT id, kind, name, group_name, sort_order, created_at FROM catalog_options WHERE id = ?",
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
-    return dict(row)
+    item = _catalog_dict(row)
+    if item is None:
+        raise ValueError("Could not save that option")
+    return item
+
+
+def update_location_parent(option_id: int, parent_id: int | None) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM catalog_options WHERE id = ? AND kind = 'location'",
+            (option_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        parent_id = _require_location_parent(conn, parent_id, option_id)
+        conn.execute(
+            "UPDATE catalog_options SET parent_id = ?, sort_order = ? WHERE id = ?",
+            (parent_id, _next_catalog_sort(conn, "location", parent_id=parent_id), option_id),
+        )
+        updated = conn.execute(
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+    return _catalog_dict(updated)
 
 
 def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] | None:
@@ -868,10 +1029,11 @@ def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] 
             (group_name, _next_catalog_sort(conn, "device_type", group_name), option_id),
         )
         updated = conn.execute(
-            "SELECT id, kind, name, group_name, sort_order, created_at FROM catalog_options WHERE id = ?",
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
             (option_id,),
         ).fetchone()
-    return dict(updated)
+    item = _catalog_dict(updated)
+    return item
 
 
 def _catalog_replacements(conn: sqlite3.Connection, kind: str, name: str) -> list[str]:
@@ -894,12 +1056,13 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
     reassign_to = (reassign_to or "").strip() or None
     with connect() as conn:
         row = conn.execute(
-            "SELECT id, name FROM catalog_options WHERE id = ? AND kind = ?",
+            "SELECT id, name, parent_id FROM catalog_options WHERE id = ? AND kind = ?",
             (option_id, kind),
         ).fetchone()
         if row is None:
             return False
         name = row["name"]
+        parent_id = _normalize_parent_id(row["parent_id"] if "parent_id" in row.keys() else None)
         replacements = _catalog_replacements(conn, kind, name)
         if kind == "device_type_group":
             in_use = conn.execute(
@@ -936,6 +1099,11 @@ def delete_catalog_option(kind: str, option_id: int, reassign_to: str | None = N
                     f"UPDATE hosts SET {column} = ?, updated_at = ? WHERE {column} = ?",
                     (reassign_to, utc_now(), name),
                 )
+        if kind == "location":
+            conn.execute(
+                "UPDATE catalog_options SET parent_id = ? WHERE kind = 'location' AND parent_id = ?",
+                (parent_id, option_id),
+            )
         conn.execute("DELETE FROM catalog_options WHERE id = ?", (option_id,))
         return True
 

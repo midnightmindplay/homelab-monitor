@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261223-topology-explode-3" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261223-cards-devices-inside" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -125,26 +125,28 @@
       </nav>
     </header>
 
-    <section id="view-dashboard" class="view">
-      <div class="view-toolbar dashboard-toolbar">
-        <div class="dashboard-switch dashboard-layout-controls" role="group" aria-label="Dashboard layout">
-          <span class="dashboard-switch-label">Layout</span>
-          <button type="button" class="menu-btn" data-dashboard-layout="cards">Cards</button>
-          <button type="button" class="menu-btn" data-dashboard-layout="wall">Wall</button>
-          <button type="button" class="menu-btn active" data-dashboard-layout="list">List</button>
-          <button type="button" class="menu-btn" data-dashboard-layout="split">Split</button>
-        </div>
-        <div class="dashboard-switch dashboard-view-controls" role="group" aria-label="Dashboard detail">
-          <span class="dashboard-switch-label">View</span>
-          <button type="button" class="menu-btn" data-dashboard-mode="collapsed">Collapsed</button>
-          <button type="button" class="menu-btn active" data-dashboard-mode="detail">Detail</button>
-          <button type="button" class="menu-btn" data-dashboard-mode="expanded">Expanded</button>
-        </div>
-        <div class="toolbar-group dashboard-action-controls">
-          <button type="button" class="btn ghost" id="dashboard-expand-btn">Expand all</button>
-          <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
-        </div>
+    <div class="view-toolbar dashboard-toolbar" id="dashboard-toolbar">
+      <div class="dashboard-switch dashboard-layout-controls" role="group" aria-label="Dashboard layout">
+        <span class="dashboard-switch-label">Layout</span>
+        <button type="button" class="menu-btn" data-dashboard-layout="cards">Cards</button>
+        <button type="button" class="menu-btn" data-dashboard-layout="wall">Wall</button>
+        <button type="button" class="menu-btn active" data-dashboard-layout="list">List</button>
+        <button type="button" class="menu-btn" data-dashboard-layout="split">Split</button>
       </div>
+      <div class="dashboard-switch dashboard-view-controls" role="group" aria-label="Dashboard detail">
+        <span class="dashboard-switch-label">View</span>
+        <button type="button" class="menu-btn" data-dashboard-mode="collapsed">Collapsed</button>
+        <button type="button" class="menu-btn active" data-dashboard-mode="detail">Detail</button>
+        <button type="button" class="menu-btn" data-dashboard-mode="expanded">Expanded</button>
+      </div>
+      <div class="toolbar-group dashboard-action-controls">
+        <button type="button" class="btn ghost" id="dashboard-split-screen-btn">Split screen</button>
+        <button type="button" class="btn ghost" id="dashboard-expand-btn">Expand all</button>
+        <button type="button" class="btn ghost" id="check-all-btn">Check all</button>
+      </div>
+    </div>
+
+    <section id="view-dashboard" class="view">
       <div id="dashboard-list" class="uptime-list" aria-live="polite"></div>
       <p id="dashboard-update-notice" class="dashboard-update-notice" hidden></p>
     </section>
@@ -227,11 +229,12 @@
 
       <section id="config-panel-locations" class="config-card catalog-panel">
         <h3>Locations</h3>
+        <p class="muted">Add a site, then add sublocations under it. Nested locations can go as many layers as you need, such as Casa → Casa Office → Rack 1.</p>
         <form class="catalog-form" data-catalog="locations">
-          <input name="name" maxlength="120" placeholder="Add a location, e.g. Casa" required />
+          <input name="name" maxlength="120" placeholder="Add a site, e.g. Casa" required />
           <button type="submit" class="btn primary">Add location</button>
         </form>
-        <div class="catalog-list" data-catalog-list="locations" data-sort-list="locations"></div>
+        <div class="catalog-list location-tree" data-catalog-list="locations" data-sort-list="locations" data-sort-parent=""></div>
       </section>
 
       <section id="config-panel-device-types" class="catalog-panel" hidden>
@@ -563,8 +566,9 @@
 
     <dialog id="topology-device-dialog">
       <div class="topology-explode">
-        <header class="dialog-header">
+        <header class="dialog-header topology-explode-header">
           <h2 id="topology-explode-title">Device</h2>
+          <p id="topology-explode-upstream" class="topology-explode-upstream" hidden></p>
           <button type="button" class="icon-btn" id="topology-explode-close" aria-label="Close">×</button>
         </header>
         <div class="topology-explode-body">
