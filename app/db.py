@@ -1250,6 +1250,35 @@ def add_catalog_option(
     return item
 
 
+def rename_location(option_id: int, name: str) -> dict[str, Any] | None:
+    name = name.strip()
+    if not name:
+        raise ValueError("name is required")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, name, parent_id FROM catalog_options WHERE id = ? AND kind = 'location'",
+            (option_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        parent_id = int(row["parent_id"]) if row["parent_id"] is not None else None
+        if _location_sibling_taken(conn, name, parent_id, exclude_id=option_id):
+            raise ValueError("That option already exists")
+        conn.execute(
+            "UPDATE catalog_options SET name = ? WHERE id = ?",
+            (name, option_id),
+        )
+        _rewrite_host_location_paths(conn)
+        updated = conn.execute(
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+        item = _catalog_dict(updated)
+        if item is not None:
+            item["path"] = _location_path_map(conn).get(int(item["id"]), item["name"])
+        return item
+
+
 def update_location_parent(option_id: int, parent_id: int | None) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute(
@@ -1274,6 +1303,72 @@ def update_location_parent(option_id: int, parent_id: int | None) -> dict[str, A
         if item is not None:
             item["path"] = _location_path_map(conn).get(int(item["id"]), item["name"])
         return item
+
+
+def rename_device_type_group(option_id: int, name: str) -> dict[str, Any] | None:
+    name = name.strip()
+    if not name:
+        raise ValueError("name is required")
+    if name.lower() == "discovered":
+        raise ValueError("That option already exists")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, name FROM catalog_options WHERE id = ? AND kind = 'device_type_group'",
+            (option_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        old_name = str(row["name"] or "")
+        if old_name == "Discovered":
+            raise ValueError("Discovered cannot be renamed")
+        if name.lower() != old_name.lower() and _catalog_has_name(conn, "device_type_group", name):
+            raise ValueError("That option already exists")
+        conn.execute(
+            "UPDATE catalog_options SET name = ? WHERE id = ?",
+            (name, option_id),
+        )
+        conn.execute(
+            "UPDATE catalog_options SET group_name = ? WHERE kind = 'device_type' AND group_name = ?",
+            (name, old_name),
+        )
+        updated = conn.execute(
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+        return _catalog_dict(updated)
+
+
+def rename_device_type(option_id: int, name: str) -> dict[str, Any] | None:
+    name = name.strip()
+    if not name:
+        raise ValueError("name is required")
+    if name.lower() == "discovered":
+        raise ValueError("That option already exists")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, name FROM catalog_options WHERE id = ? AND kind = 'device_type'",
+            (option_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        old_name = str(row["name"] or "")
+        if old_name == "Discovered":
+            raise ValueError("Discovered cannot be renamed")
+        if name.lower() != old_name.lower() and _catalog_has_name(conn, "device_type", name):
+            raise ValueError("That option already exists")
+        conn.execute(
+            "UPDATE catalog_options SET name = ? WHERE id = ?",
+            (name, option_id),
+        )
+        conn.execute(
+            "UPDATE hosts SET device_type = ? WHERE device_type = ?",
+            (name, old_name),
+        )
+        updated = conn.execute(
+            f"SELECT {_catalog_columns()} FROM catalog_options WHERE id = ?",
+            (option_id,),
+        ).fetchone()
+        return _catalog_dict(updated)
 
 
 def update_device_type_group(option_id: int, group_name: str) -> dict[str, Any] | None:

@@ -82,13 +82,13 @@
         <section id="roles">
           <h2>Roles</h2>
           <p><strong>Admin</strong> can use every screen: Dashboard, Topology, Devices, and Config. Admins can add and edit inventory, manage users, save integrations, and run Discover.</p>
-          <p><strong>View only</strong> can open the Dashboard, Topology, and Config. On Config, a view-only account can change Dashboard layout choices and press <strong>Save view</strong>. View only cannot open Devices, run checks, or change inventory, users, integrations, or discovery.</p>
+          <p><strong>View only</strong> can open the Dashboard, Topology, and Config. A view-only account can change screen choices and press <strong>Save view</strong>. View only cannot open Devices, run checks, or change inventory, users, integrations, or discovery.</p>
         </section>
 
         <section id="save-view">
           <h2>Save view</h2>
           <p>Layout, filters, collapsed groups, and other screen choices can be changed while you use the app. Those choices last for the current session.</p>
-          <p>To keep them for the next login, open <strong>Config</strong> and press <strong>Save view</strong> under the Config button. Save view stores the current choices from every screen on the signed-in account.</p>
+          <p>To keep them for the next login, press <strong>Save view</strong> next to Config. Save view stores the current choices for the screen you are on. Give the view a name, and you can save more than one view for that screen. Choose <strong>Make this the default view for this screen</strong> when you save, or press <strong>Set default</strong> on a saved view. The next login opens each screen with its default view. Press <strong>Apply</strong> to switch to a saved view without making it the default.</p>
         </section>
 
         <section id="dashboard">
@@ -138,7 +138,7 @@
 
         <section id="config">
           <h2>Config</h2>
-          <p>Config keeps the header, the Config title and intro, Save view, and the Locations / Device types buttons frozen while the selected form scrolls. Those buttons sit directly under the divider below the Config intro.</p>
+          <p>Config keeps the header, the Config title and intro, and the Locations / Device types buttons frozen while the selected form scrolls. Those buttons sit directly under the divider below the Config intro. <strong>Save view</strong> sits next to Config in the top menu.</p>
           <p>Admins see Locations, Device types, Devices, and Users, with Integrations and Discover on the right. Only the form for the selected button is shown. Drag entries up or down to rearrange locations, device type groups, device types within a group, location groups, device types within a location, and devices within a type.</p>
           <p>When a newer release is available, Config also shows an <strong>Update</strong> button. That screen lists the release notes so an admin can decide whether to press <strong>Update now</strong>.</p>
           <p>Build location and grouped device type options first, then add devices. Save API connections under Integrations before using those sources in Discover.</p>
@@ -147,7 +147,7 @@
         <section id="locations">
           <h2>Locations</h2>
           <p>Add a location such as a site, rack, or room. Locations become the group headers on Dashboard, Devices, and Config Devices.</p>
-          <p>Locations are an expanding tree. Add a site such as Casa, then use <strong>Add sublocation</strong> for nested places such as Casa Office, then Rack 1. You can nest as many layers as you need. Use the arrow to expand or collapse a branch, and use the move list to place a location under another one.</p>
+          <p>Locations are an expanding tree. Add a site such as Casa, then use <strong>Add sublocation</strong> for nested places such as Casa Office, then Rack 1. You can nest as many layers as you need. Use the arrow to expand or collapse a branch, and use the move list to place a location under another one. Press <strong>Edit</strong> next to <strong>Add location</strong> to rename every location in the list. The button then says <strong>Save</strong>. Press Save to keep the changes.</p>
           <p>A sublocation name can be reused under a different parent. For example, Casa / Rack 1 and Sta51 / Rack 1 can both exist. Names still need to be unique among locations that share the same parent. Device lists, dropdowns, and Dashboard groups use the full location path so those repeated names stay distinct. Dashboard location paths use a bullet between each parent and child, such as Casa • Casa Office • Rack 1.</p>
           <p>If you delete a location that is still in use, a popup asks you to reassign those devices to another saved location first. If you delete a location that has sublocations, those sublocations move up one level.</p>
         </section>
@@ -155,7 +155,7 @@
         <section id="device-types">
           <h2>Device types</h2>
           <p>Device type groups sit on the left half of the screen. Device types sit on the right. Add a group first, such as Network devices, then add types such as Switch and choose the group.</p>
-          <p>Rearranging device type groups also reorders the device type headers to match. Use the arrow on a group header to collapse or expand the types in that group. Each group header is white and bold and shows the number of device types in that group, for example Network devices (3).</p>
+          <p>Press <strong>Edit</strong> beside Device type groups or Device types to rename every name in that list. The button then says <strong>Save</strong>. Press Save to keep the changes. Rearranging device type groups also reorders the device type headers to match. Use the arrow on a group header to collapse or expand the types in that group. Each group header is white and bold and shows the number of device types in that group, for example Network devices (3).</p>
           <p>Discovered is kept as an internal type for unclassified imports. It is hidden from the Device types list and from device type dropdowns. The Add device form only allows saved dropdown values. Model is a free-text field.</p>
           <p>If you delete a group or device type that is still in use, a popup asks you to reassign those types or devices first.</p>
         </section>

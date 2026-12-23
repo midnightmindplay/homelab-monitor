@@ -24,6 +24,7 @@ from app.checker import check_method, tcp_ping
 from app.discover import CATEGORY_CATALOG, cidr_from_address_mask, discover_devices, local_ipv4_networks, parse_scan_networks
 from app.schemas import (
     CatalogGroupUpdate,
+    CatalogNameUpdate,
     CatalogOption,
     CatalogParentUpdate,
     CatalogReorder,
@@ -456,7 +457,7 @@ def save_view_config(request: Request, payload: ViewConfigRequest) -> dict:
     if user is None:
         raise HTTPException(status_code=401, detail="Login required")
     encoded = json.dumps(payload.view_config)
-    if len(encoded) > 20000:
+    if len(encoded) > 100000:
         raise HTTPException(status_code=400, detail="Saved view is too large")
     saved = db.save_user_view_config(user["id"], payload.view_config)
     if saved is None:
@@ -638,7 +639,25 @@ def reorder_catalog_options(catalog_key: str, payload: CatalogReorder, request: 
 def update_location_parent(option_id: int, payload: CatalogParentUpdate, request: Request) -> dict:
     _require_admin(request)
     try:
-        updated = db.update_location_parent(option_id, payload.parent_id)
+        updated = None
+        if payload.name is not None:
+            updated = db.rename_location(option_id, payload.name)
+        if "parent_id" in payload.model_fields_set:
+            updated = db.update_location_parent(option_id, payload.parent_id)
+        if payload.name is None and "parent_id" not in payload.model_fields_set:
+            raise HTTPException(status_code=400, detail="Provide a location name or parent")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Option not found")
+    return updated
+
+
+@app.put("/api/catalogs/device-type-groups/{option_id}", response_model=CatalogOption)
+def update_device_type_group_name(option_id: int, payload: CatalogNameUpdate, request: Request) -> dict:
+    _require_admin(request)
+    try:
+        updated = db.rename_device_type_group(option_id, payload.name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
@@ -650,7 +669,13 @@ def update_location_parent(option_id: int, payload: CatalogParentUpdate, request
 def update_device_type(option_id: int, payload: CatalogGroupUpdate, request: Request) -> dict:
     _require_admin(request)
     try:
-        updated = db.update_device_type_group(option_id, payload.group)
+        updated = None
+        if payload.name is not None:
+            updated = db.rename_device_type(option_id, payload.name)
+        if payload.group is not None:
+            updated = db.update_device_type_group(option_id, payload.group)
+        if payload.name is None and payload.group is None:
+            raise HTTPException(status_code=400, detail="Provide a device type name or group")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:

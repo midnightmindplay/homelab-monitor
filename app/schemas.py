@@ -326,6 +326,17 @@ class CatalogReorder(BaseModel):
 
 class CatalogParentUpdate(BaseModel):
     parent_id: int | None = None
+    name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("name is required")
+        return stripped
 
 
 class HostReorder(BaseModel):
@@ -334,14 +345,29 @@ class HostReorder(BaseModel):
 
 
 class CatalogGroupUpdate(BaseModel):
-    group: str = Field(min_length=1, max_length=120)
+    group: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=80)
 
-    @field_validator("group")
+    @field_validator("group", "name")
     @classmethod
-    def strip_group(cls, value: str) -> str:
+    def strip_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         stripped = value.strip()
         if not stripped:
-            raise ValueError("group is required")
+            raise ValueError("value is required")
+        return stripped
+
+
+class CatalogNameUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("name is required")
         return stripped
 
 

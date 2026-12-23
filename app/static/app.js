@@ -27,6 +27,9 @@ const state = {
   collapsedConfigLocationTree: new Set(),
   addingSublocationParentId: null,
   addingSublocationFocus: false,
+  editingLocations: false,
+  editingDeviceTypeGroups: false,
+  editingDeviceTypes: false,
   collapsedConfigDeviceTypes: new Set(),
   collapsedDashboardLocations: new Set(),
   collapsedDevicesLocations: new Set(),
@@ -40,6 +43,7 @@ const state = {
   username: "",
   role: "admin",
   userId: null,
+  savedViews: null,
   users: [],
   selectedUserId: null,
   refreshTimer: null,
@@ -175,63 +179,395 @@ function isAdmin() {
   return state.role === "admin";
 }
 
-function currentViewConfig() {
+const SCREEN_VIEW_KEYS = ["dashboard", "topology", "devices", "config"];
+const SCREEN_VIEW_LABELS = {
+  dashboard: "Dashboard",
+  topology: "Topology",
+  devices: "Devices",
+  config: "Config",
+};
+
+function currentScreenName() {
+  return SCREEN_VIEW_KEYS.includes(state.view) ? state.view : "dashboard";
+}
+
+function emptyScreenViews() {
+  return { defaultView: "", views: [] };
+}
+
+function emptySavedViews() {
   return {
-    view: state.view === "config" ? state.loginView || "dashboard" : state.view,
+    version: 2,
+    defaultScreen: "dashboard",
+    screens: {
+      dashboard: emptyScreenViews(),
+      topology: emptyScreenViews(),
+      devices: emptyScreenViews(),
+      config: emptyScreenViews(),
+    },
+  };
+}
+
+function isNamedViewConfig(config) {
+  return Boolean(config && config.screens && typeof config.screens === "object");
+}
+
+function isLegacyViewConfig(config) {
+  return Boolean(config) && !isNamedViewConfig(config) && Object.keys(config).length > 0;
+}
+
+function currentScreenConfig(screen = currentScreenName()) {
+  if (screen === "dashboard") {
+    return {
+      dashboardLayout: state.dashboardLayout,
+      dashboardMode: state.dashboardMode,
+      dashboardLocation: state.dashboardLocation,
+      dashboardSplitScreen: state.dashboardSplitScreen,
+      collapsedDashboardLocations: [...state.collapsedDashboardLocations],
+      expandedHosts: [...state.expandedHosts],
+    };
+  }
+  if (screen === "topology") {
+    return {
+      topologyLocations: state.topologyLocations ? [...state.topologyLocations] : null,
+      topologyDeviceTypes: state.topologyDeviceTypes ? [...state.topologyDeviceTypes] : null,
+      topologyOrientation: state.topologyOrientation === "vertical" ? "vertical" : "horizontal",
+    };
+  }
+  if (screen === "devices") {
+    return {
+      devicesView: state.devicesView,
+      groupBy: state.groupBy,
+      statusFilter: state.statusFilter,
+      query: state.query,
+      collapsedDevicesLocations: [...state.collapsedDevicesLocations],
+      expandedDeviceTypes: [...state.expandedDeviceTypes],
+    };
+  }
+  return {
     configView: state.configView,
-    devicesView: state.devicesView,
-    groupBy: state.groupBy,
-    statusFilter: state.statusFilter,
-    query: state.query,
-    dashboardLayout: state.dashboardLayout,
-    dashboardMode: state.dashboardMode,
-    dashboardLocation: state.dashboardLocation,
-    dashboardSplitScreen: state.dashboardSplitScreen,
-    topologyLocations: state.topologyLocations ? [...state.topologyLocations] : null,
-    topologyDeviceTypes: state.topologyDeviceTypes ? [...state.topologyDeviceTypes] : null,
-    topologyOrientation: state.topologyOrientation === "vertical" ? "vertical" : "horizontal",
-    collapsedDashboardLocations: [...state.collapsedDashboardLocations],
-    collapsedDevicesLocations: [...state.collapsedDevicesLocations],
     collapsedConfigGroups: [...state.collapsedConfigGroups],
     collapsedConfigLocations: [...state.collapsedConfigLocations],
     collapsedConfigDeviceTypes: [...state.collapsedConfigDeviceTypes],
-    expandedDeviceTypes: [...state.expandedDeviceTypes],
-    expandedHosts: [...state.expandedHosts],
+  };
+}
+
+function applyScreenConfig(screen, config) {
+  const saved = config || {};
+  if (screen === "dashboard") {
+    state.dashboardLayout = saved.dashboardLayout || "list";
+    state.dashboardMode = saved.dashboardMode || "detail";
+    state.dashboardLocation = saved.dashboardLocation || "";
+    state.dashboardSplitScreen = Boolean(saved.dashboardSplitScreen);
+    state.collapsedDashboardLocations = new Set(saved.collapsedDashboardLocations || []);
+    state.expandedHosts = new Set((saved.expandedHosts || []).map((id) => Number(id)));
+    return;
+  }
+  if (screen === "topology") {
+    state.topologyLocations = Array.isArray(saved.topologyLocations) ? new Set(saved.topologyLocations) : null;
+    state.topologyDeviceTypes = Array.isArray(saved.topologyDeviceTypes) ? new Set(saved.topologyDeviceTypes) : null;
+    state.topologyOrientation = saved.topologyOrientation === "vertical" ? "vertical" : "horizontal";
+    return;
+  }
+  if (screen === "devices") {
+    state.devicesView = saved.devicesView || "summary";
+    state.groupBy = saved.groupBy || "location";
+    state.statusFilter = saved.statusFilter || "all";
+    state.query = saved.query || "";
+    state.collapsedDevicesLocations = new Set(saved.collapsedDevicesLocations || []);
+    state.expandedDeviceTypes = new Set(saved.expandedDeviceTypes || []);
+    const groupBy = document.getElementById("group-by");
+    const statusFilter = document.getElementById("status-filter");
+    const searchInput = document.getElementById("search-input");
+    if (groupBy) groupBy.value = state.groupBy;
+    if (statusFilter) statusFilter.value = state.statusFilter;
+    if (searchInput) searchInput.value = state.query;
+    return;
+  }
+  if (isAdmin() && saved.configView) {
+    state.configView = saved.configView;
+  }
+  state.collapsedConfigGroups = new Set(saved.collapsedConfigGroups || []);
+  state.collapsedConfigLocations = new Set(saved.collapsedConfigLocations || []);
+  state.collapsedConfigDeviceTypes = new Set(saved.collapsedConfigDeviceTypes || []);
+}
+
+function currentViewConfig() {
+  return {
+    view: state.view === "config" ? state.loginView || "dashboard" : state.view,
+    ...currentScreenConfig("dashboard"),
+    ...currentScreenConfig("topology"),
+    ...currentScreenConfig("devices"),
+    ...currentScreenConfig("config"),
   };
 }
 
 function applyViewConfig(config) {
   const saved = config || {};
-  state.dashboardLayout = saved.dashboardLayout || "list";
-  state.dashboardMode = saved.dashboardMode || "detail";
-  state.dashboardLocation = saved.dashboardLocation || "";
-  state.dashboardSplitScreen = Boolean(saved.dashboardSplitScreen);
-  state.topologyLocations = Array.isArray(saved.topologyLocations) ? new Set(saved.topologyLocations) : null;
-  state.topologyDeviceTypes = Array.isArray(saved.topologyDeviceTypes) ? new Set(saved.topologyDeviceTypes) : null;
-  state.topologyOrientation = saved.topologyOrientation === "vertical" ? "vertical" : "horizontal";
-  state.devicesView = saved.devicesView || "summary";
-  state.groupBy = saved.groupBy || "location";
-  state.statusFilter = saved.statusFilter || "all";
-  state.query = saved.query || "";
-  state.collapsedDashboardLocations = new Set(saved.collapsedDashboardLocations || []);
-  state.collapsedDevicesLocations = new Set(saved.collapsedDevicesLocations || []);
-  state.collapsedConfigGroups = new Set(saved.collapsedConfigGroups || []);
-  state.collapsedConfigLocations = new Set(saved.collapsedConfigLocations || []);
-  state.collapsedConfigDeviceTypes = new Set(saved.collapsedConfigDeviceTypes || []);
-  state.expandedDeviceTypes = new Set(saved.expandedDeviceTypes || []);
-  state.expandedHosts = new Set((saved.expandedHosts || []).map((id) => Number(id)));
-  const groupBy = document.getElementById("group-by");
-  const statusFilter = document.getElementById("status-filter");
-  const searchInput = document.getElementById("search-input");
-  if (groupBy) groupBy.value = state.groupBy;
-  if (statusFilter) statusFilter.value = state.statusFilter;
-  if (searchInput) searchInput.value = state.query;
-  if (isAdmin() && saved.configView) {
-    state.configView = saved.configView;
-  }
+  applyScreenConfig("dashboard", saved);
+  applyScreenConfig("topology", saved);
+  applyScreenConfig("devices", saved);
+  applyScreenConfig("config", saved);
   const savedView = saved.view === "config" ? "dashboard" : saved.view || "dashboard";
   const nextView = !isAdmin() && savedView === "devices" ? "dashboard" : savedView;
   setView(nextView);
+}
+
+function normalizeScreenViews(screenState) {
+  const views = Array.isArray(screenState?.views)
+    ? screenState.views
+        .map((item) => ({
+          name: String(item?.name || "").trim().slice(0, 80),
+          config: item?.config && typeof item.config === "object" ? item.config : {},
+        }))
+        .filter((item) => item.name)
+    : [];
+  const names = new Set(views.map((item) => item.name.toLowerCase()));
+  const defaultView = String(screenState?.defaultView || "").trim();
+  return {
+    defaultView: names.has(defaultView.toLowerCase()) ? views.find((item) => item.name.toLowerCase() === defaultView.toLowerCase()).name : "",
+    views,
+  };
+}
+
+function migrateLegacyViewConfig(legacy) {
+  const next = emptySavedViews();
+  const savedView = legacy.view === "config" ? "dashboard" : legacy.view || "dashboard";
+  next.defaultScreen = SCREEN_VIEW_KEYS.includes(savedView) ? savedView : "dashboard";
+  SCREEN_VIEW_KEYS.forEach((screen) => {
+    next.screens[screen] = {
+      defaultView: "Saved view",
+      views: [{ name: "Saved view", config: currentScreenConfigFromLegacy(screen, legacy) }],
+    };
+  });
+  return next;
+}
+
+function currentScreenConfigFromLegacy(screen, legacy) {
+  if (screen === "dashboard") {
+    return {
+      dashboardLayout: legacy.dashboardLayout || "list",
+      dashboardMode: legacy.dashboardMode || "detail",
+      dashboardLocation: legacy.dashboardLocation || "",
+      dashboardSplitScreen: Boolean(legacy.dashboardSplitScreen),
+      collapsedDashboardLocations: legacy.collapsedDashboardLocations || [],
+      expandedHosts: legacy.expandedHosts || [],
+    };
+  }
+  if (screen === "topology") {
+    return {
+      topologyLocations: Array.isArray(legacy.topologyLocations) ? legacy.topologyLocations : null,
+      topologyDeviceTypes: Array.isArray(legacy.topologyDeviceTypes) ? legacy.topologyDeviceTypes : null,
+      topologyOrientation: legacy.topologyOrientation === "vertical" ? "vertical" : "horizontal",
+    };
+  }
+  if (screen === "devices") {
+    return {
+      devicesView: legacy.devicesView || "summary",
+      groupBy: legacy.groupBy || "location",
+      statusFilter: legacy.statusFilter || "all",
+      query: legacy.query || "",
+      collapsedDevicesLocations: legacy.collapsedDevicesLocations || [],
+      expandedDeviceTypes: legacy.expandedDeviceTypes || [],
+    };
+  }
+  return {
+    configView: legacy.configView || "locations",
+    collapsedConfigGroups: legacy.collapsedConfigGroups || [],
+    collapsedConfigLocations: legacy.collapsedConfigLocations || [],
+    collapsedConfigDeviceTypes: legacy.collapsedConfigDeviceTypes || [],
+  };
+}
+
+function savedViewsFromConfig(config) {
+  if (isNamedViewConfig(config)) {
+    const next = emptySavedViews();
+    const defaultScreen = String(config.defaultScreen || "dashboard");
+    next.defaultScreen = SCREEN_VIEW_KEYS.includes(defaultScreen) ? defaultScreen : "dashboard";
+    SCREEN_VIEW_KEYS.forEach((screen) => {
+      next.screens[screen] = normalizeScreenViews(config.screens[screen]);
+    });
+    return next;
+  }
+  if (isLegacyViewConfig(config)) return migrateLegacyViewConfig(config);
+  return emptySavedViews();
+}
+
+function findSavedView(screen, name) {
+  const wanted = String(name || "").trim().toLowerCase();
+  return (state.savedViews?.screens?.[screen]?.views || []).find((item) => item.name.toLowerCase() === wanted) || null;
+}
+
+function applyDefaultScreenViews() {
+  SCREEN_VIEW_KEYS.forEach((screen) => {
+    const screenState = state.savedViews?.screens?.[screen];
+    const saved = findSavedView(screen, screenState?.defaultView);
+    if (saved) applyScreenConfig(screen, saved.config);
+  });
+}
+
+function nextDefaultScreen() {
+  const savedView = state.savedViews?.defaultScreen || "dashboard";
+  if (!isAdmin() && savedView === "devices") return "dashboard";
+  return SCREEN_VIEW_KEYS.includes(savedView) ? savedView : "dashboard";
+}
+
+function applySavedViewConfig(config) {
+  state.savedViews = savedViewsFromConfig(config);
+  if (isNamedViewConfig(config) || isLegacyViewConfig(config)) {
+    if (isNamedViewConfig(config)) {
+      applyDefaultScreenViews();
+      const nextView = nextDefaultScreen();
+      setView(nextView);
+      if (nextView !== "dashboard") {
+        const dashboardDefault = findSavedView("dashboard", state.savedViews.screens.dashboard.defaultView);
+        if (dashboardDefault) applyScreenConfig("dashboard", dashboardDefault.config);
+      }
+      return;
+    }
+    applyViewConfig(config);
+    return;
+  }
+  setView("dashboard");
+}
+
+async function persistSavedViews() {
+  await api("/api/auth/view", {
+    method: "PUT",
+    body: JSON.stringify({ view_config: state.savedViews }),
+  });
+}
+
+function renderSaveViewList() {
+  const list = document.getElementById("save-view-list");
+  if (!list) return;
+  const screen = currentScreenName();
+  const screenState = state.savedViews?.screens?.[screen] || emptyScreenViews();
+  if (!screenState.views.length) {
+    list.innerHTML = `<p class="muted">No saved views for ${SCREEN_VIEW_LABELS[screen]} yet.</p>`;
+    return;
+  }
+  list.innerHTML = screenState.views
+    .map((item) => {
+      const isDefault = item.name === screenState.defaultView;
+      return `<div class="save-view-item">
+        <div>
+          <strong>${escapeHtml(item.name)}</strong>
+          ${isDefault ? '<div class="muted">Default view</div>' : ""}
+        </div>
+        <div class="save-view-item-actions">
+          <button type="button" class="btn ghost" data-save-view-apply="${escapeHtml(item.name)}">Apply</button>
+          <button type="button" class="btn ghost" data-save-view-default="${escapeHtml(item.name)}" ${isDefault ? "disabled" : ""}>Set default</button>
+          <button type="button" class="btn ghost" data-save-view-delete="${escapeHtml(item.name)}">Delete</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function openSaveViewDialog() {
+  if (!state.savedViews) state.savedViews = emptySavedViews();
+  const screen = currentScreenName();
+  const dialog = document.getElementById("save-view-dialog");
+  document.getElementById("save-view-title").textContent = `Save ${SCREEN_VIEW_LABELS[screen]} view`;
+  document.getElementById("save-view-copy").textContent = `Save the current ${SCREEN_VIEW_LABELS[screen]} choices as a named view. You can keep more than one view and choose a default for this screen.`;
+  document.getElementById("save-view-name").value = "";
+  document.getElementById("save-view-default").checked = false;
+  setAuthError("save-view-error", "");
+  renderSaveViewList();
+  if (!dialog.open) dialog.showModal();
+  document.getElementById("save-view-name").focus();
+}
+
+function closeSaveViewDialog() {
+  const dialog = document.getElementById("save-view-dialog");
+  if (dialog?.open) dialog.close();
+}
+
+async function saveNamedView() {
+  const screen = currentScreenName();
+  const name = document.getElementById("save-view-name").value.trim();
+  const makeDefault = document.getElementById("save-view-default").checked;
+  if (!name) {
+    setAuthError("save-view-error", "Enter a view name");
+    return;
+  }
+  if (!state.savedViews) state.savedViews = emptySavedViews();
+  const screenState = state.savedViews.screens[screen];
+  const existing = findSavedView(screen, name);
+  if (!existing && screenState.views.length >= 20) {
+    setAuthError("save-view-error", "This screen already has 20 saved views");
+    return;
+  }
+  const config = currentScreenConfig(screen);
+  if (existing) {
+    existing.name = name;
+    existing.config = config;
+  } else {
+    screenState.views.push({ name, config });
+  }
+  if (makeDefault) {
+    screenState.defaultView = name;
+    state.savedViews.defaultScreen = screen;
+  }
+  try {
+    await persistSavedViews();
+    renderSaveViewList();
+    document.getElementById("save-view-name").value = "";
+    document.getElementById("save-view-default").checked = false;
+    setAuthError("save-view-error", "");
+    showToast(makeDefault ? `Saved ${name} as the default ${SCREEN_VIEW_LABELS[screen]} view` : `Saved ${name}`);
+  } catch (error) {
+    setAuthError("save-view-error", error.message);
+  }
+}
+
+async function applyNamedView(name) {
+  const screen = currentScreenName();
+  const saved = findSavedView(screen, name);
+  if (!saved) return;
+  applyScreenConfig(screen, saved.config);
+  if (screen === "config") setConfigView(state.configView);
+  setView(screen);
+  await refresh();
+  closeSaveViewDialog();
+  showToast(`Applied ${saved.name}`);
+}
+
+async function setDefaultNamedView(name) {
+  const screen = currentScreenName();
+  const saved = findSavedView(screen, name);
+  if (!saved || !state.savedViews) return;
+  state.savedViews.screens[screen].defaultView = saved.name;
+  state.savedViews.defaultScreen = screen;
+  try {
+    await persistSavedViews();
+    applyScreenConfig(screen, saved.config);
+    if (screen === "config") setConfigView(state.configView);
+    setView(screen);
+    await refresh();
+    renderSaveViewList();
+    showToast(`${saved.name} is the default ${SCREEN_VIEW_LABELS[screen]} view`);
+  } catch (error) {
+    setAuthError("save-view-error", error.message);
+  }
+}
+
+async function deleteNamedView(name) {
+  const screen = currentScreenName();
+  if (!state.savedViews) return;
+  const screenState = state.savedViews.screens[screen];
+  screenState.views = screenState.views.filter((item) => item.name.toLowerCase() !== String(name).trim().toLowerCase());
+  if (screenState.defaultView.toLowerCase() === String(name).trim().toLowerCase()) {
+    screenState.defaultView = "";
+  }
+  try {
+    await persistSavedViews();
+    renderSaveViewList();
+    showToast(`Deleted ${name}`);
+  } catch (error) {
+    setAuthError("save-view-error", error.message);
+  }
 }
 
 function applyRoleChrome() {
@@ -242,8 +578,8 @@ function applyRoleChrome() {
   const intro = document.getElementById("config-intro");
   if (intro) {
     intro.textContent = isAdmin()
-      ? "Build location and grouped device type options first, then add devices. Save API connections under Integrations. Press Save view to keep the current choices from every screen for the next login."
-      : "Change the dashboard layout while you use the app, then press Save view to keep those choices for the next login.";
+      ? "Build location and grouped device type options first, then add devices. Save API connections under Integrations. Press Save view to keep named choices for the current screen."
+      : "Change the dashboard layout while you use the app, then press Save view to keep named choices for the current screen.";
   }
   if (!isAdmin() && state.view === "devices") {
     setView("dashboard");
@@ -263,7 +599,7 @@ async function enterApp(username) {
   });
   applyRoleChrome();
   await refreshUpdateStatus();
-  applyViewConfig(me.view_config || {});
+  applySavedViewConfig(me.view_config || {});
   await refresh();
   startBackgroundIconPoll();
   if (!state.refreshTimer) {
@@ -599,8 +935,6 @@ function setView(view) {
   document.body.classList.toggle("view-topology", view === "topology" || splitScreen);
   document.body.classList.toggle("dashboard-split-screen", splitScreen);
   syncSplitScreenButton();
-  const saveViewBtn = document.getElementById("save-view-btn");
-  if (saveViewBtn) saveViewBtn.hidden = view !== "config";
   const topbarConfig = document.getElementById("topbar-config");
   if (topbarConfig) topbarConfig.hidden = view !== "config";
   const topbarUptime = document.getElementById("topbar-uptime");
@@ -1813,6 +2147,8 @@ function renderLocationTreeNodes(parentId, depth = 0) {
       const children = locationChildren(item.id);
       const collapsed = state.collapsedConfigLocationTree.has(item.id);
       const adding = state.addingSublocationParentId === item.id;
+      const editing = state.editingLocations;
+      const drafts = state.locationEditDrafts || {};
       const childHtml = children.length
         ? `<div class="location-tree-children location-rel-branch" data-sort-list="locations" data-sort-parent="${item.id}"${collapsed ? " hidden" : ""}>${renderLocationTreeNodes(item.id, depth + 1)}</div>`
         : "";
@@ -1823,7 +2159,7 @@ function renderLocationTreeNodes(parentId, depth = 0) {
           </form>`
         : "";
       return `
-        <section class="location-tree-node location-rel-node${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${item.id}" style="--location-depth: ${depth}">
+        <section class="location-tree-node location-rel-node${collapsed ? " collapsed" : ""}"${editing ? "" : ` draggable="true"`} data-sort-item data-sort-id="${item.id}" style="--location-depth: ${depth}">
           <div class="catalog-item location-tree-row">
             <div class="location-tree-label">
               ${
@@ -1832,7 +2168,11 @@ function renderLocationTreeNodes(parentId, depth = 0) {
                   : `<span class="location-tree-spacer" aria-hidden="true"></span>`
               }
               <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-              <span>${escapeHtml(item.name)}</span>
+              ${
+                editing
+                  ? `<input data-edit-location-name data-edit-id="${item.id}" maxlength="120" value="${escapeHtml(drafts[item.id] ?? item.name)}" />`
+                  : `<span>${escapeHtml(item.name)}</span>`
+              }
             </div>
             <button type="button" class="btn ghost location-tree-add" data-add-sublocation="${item.id}">Add sublocation</button>
             <select data-location-parent="${item.id}" aria-label="Move ${escapeHtml(item.name)} under">
@@ -1865,10 +2205,27 @@ function renderLocationTree() {
         focused: document.activeElement === active,
       }
     : null;
+  const focusedEdit = document.activeElement?.closest?.("[data-edit-location-name]");
+  const editFocus = focusedEdit
+    ? {
+        id: focusedEdit.dataset.editId,
+        start: focusedEdit.selectionStart,
+        end: focusedEdit.selectionEnd,
+      }
+    : null;
+  state.locationEditDrafts = catalogEditDrafts("[data-edit-location-name]");
+  const editBtn = document.getElementById("edit-locations-btn");
+  if (editBtn) editBtn.textContent = state.editingLocations ? "Save" : "Edit";
   list.innerHTML = renderLocationTreeNodes(null);
   list.querySelectorAll("select[data-location-parent]").forEach((select) => syncLocationPicker(select));
   scheduleLocationRelationAlign(list);
-  if (state.addingSublocationParentId) {
+  if (state.editingLocations && editFocus) {
+    const input = list.querySelector(`[data-edit-location-name][data-edit-id="${editFocus.id}"]`);
+    if (input) {
+      input.focus();
+      if (editFocus.start != null && editFocus.end != null) input.setSelectionRange(editFocus.start, editFocus.end);
+    }
+  } else if (state.addingSublocationParentId) {
     const input = list.querySelector(`[data-sublocation-form="${state.addingSublocationParentId}"] input[name="name"]`);
     if (input && draft) {
       input.value = draft.value;
@@ -1883,8 +2240,26 @@ function renderLocationTree() {
   state.addingSublocationFocus = false;
 }
 
+function catalogEditDrafts(selector) {
+  const drafts = {};
+  document.querySelectorAll(selector).forEach((input) => {
+    drafts[input.dataset.editId] = input.value;
+  });
+  return drafts;
+}
+
+function syncDeviceTypeEditButtons() {
+  const groupsBtn = document.getElementById("edit-device-type-groups-btn");
+  const typesBtn = document.getElementById("edit-device-types-btn");
+  if (groupsBtn) groupsBtn.textContent = state.editingDeviceTypeGroups ? "Save" : "Edit";
+  if (typesBtn) typesBtn.textContent = state.editingDeviceTypes ? "Save" : "Edit";
+}
+
 function renderCatalogs() {
   renderLocationTree();
+  const groupDrafts = catalogEditDrafts("[data-edit-group-name]");
+  const typeDrafts = catalogEditDrafts("[data-edit-device-type-name]");
+  syncDeviceTypeEditButtons();
   const mapping = {
     "device-type-groups": visibleDeviceTypeGroups(),
   };
@@ -1894,12 +2269,17 @@ function renderCatalogs() {
       list.innerHTML = `<p class="muted">No options yet. Add the first one above.</p>`;
       return;
     }
+    const editing = state.editingDeviceTypeGroups;
     list.innerHTML = items
       .map(
         (item) => `
-          <div class="catalog-item" draggable="true" data-sort-item data-sort-id="${item.id}">
+          <div class="catalog-item"${editing ? "" : ` draggable="true"`} data-sort-item data-sort-id="${item.id}">
             <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-            <span>${escapeHtml(item.name)}</span>
+            ${
+              editing
+                ? `<input data-edit-group-name data-edit-id="${item.id}" maxlength="120" value="${escapeHtml(groupDrafts[item.id] ?? item.name)}" />`
+                : `<span>${escapeHtml(item.name)}</span>`
+            }
             <button type="button" class="btn danger ghost" data-catalog-delete="${escapeHtml(key)}" data-id="${item.id}">Delete</button>
           </div>
         `
@@ -1930,12 +2310,17 @@ function renderCatalogs() {
     .map((group) => {
       const items = grouped.get(group) || [];
       const collapsed = state.collapsedConfigGroups.has(group);
+      const editing = state.editingDeviceTypes;
       const rows = items
         .map(
           (item) => `
-            <div class="catalog-item" draggable="true" data-sort-item data-sort-id="${item.id}">
+            <div class="catalog-item"${editing ? "" : ` draggable="true"`} data-sort-item data-sort-id="${item.id}">
               <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-              <span>${escapeHtml(item.name)}</span>
+              ${
+                editing
+                  ? `<input data-edit-device-type-name data-edit-id="${item.id}" maxlength="80" value="${escapeHtml(typeDrafts[item.id] ?? item.name)}" />`
+                  : `<span>${escapeHtml(item.name)}</span>`
+              }
               <div class="config-device-actions">
                 <select data-device-type-group="${item.id}">
                   ${item.group_name ? "" : `<option value="" selected>Ungrouped</option>`}
@@ -1953,7 +2338,7 @@ function renderCatalogs() {
         )
         .join("");
       const groupId = groupIds.get(group) || "";
-      return `<section class="catalog-group${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)} (${items.length})</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
+      return `<section class="catalog-group${collapsed ? " collapsed" : ""}"${editing ? "" : ` draggable="true"`} data-sort-item data-sort-id="${groupId}" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"><h4><button type="button" class="catalog-collapse" data-collapse-group="${escapeHtml(group)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group)}">${collapsed ? "▸" : "▾"}</button><span class="drag-handle" aria-hidden="true">⋮⋮</span>${escapeHtml(group)} (${items.length})</h4><div class="catalog-group-items" data-sort-list="device-types" data-sort-group="${escapeHtml(group)}"${collapsed ? " hidden" : ""}>${rows}</div></section>`;
     })
     .join("");
 }
@@ -2178,6 +2563,7 @@ function locationRelationText(node) {
     node.querySelector(":scope > h4") ||
     node.querySelector(":scope > h2") ||
     node.querySelector(":scope > .catalog-item .location-tree-label > span:last-child") ||
+    node.querySelector(":scope > .catalog-item .location-tree-label input") ||
     node.querySelector(":scope > label span") ||
     node.querySelector(":scope > .location-picker-choice") ||
     node.querySelector(":scope > span")
@@ -3133,6 +3519,142 @@ if (topologyExplodeDialog) {
 }
 document.querySelectorAll("[data-config-view]").forEach((button) => {
   button.addEventListener("click", () => setConfigView(button.dataset.configView));
+});
+
+function editedCatalogNames(selector) {
+  return [...document.querySelectorAll(selector)].map((input) => ({
+    id: Number(input.dataset.editId),
+    name: input.value.trim(),
+  }));
+}
+
+function assertUniqueCatalogNames(entries, label) {
+  const seen = new Set();
+  for (const entry of entries) {
+    if (!entry.name) throw new Error(`${label} name is required`);
+    const key = entry.name.toLowerCase();
+    if (seen.has(key)) throw new Error("That option already exists");
+    seen.add(key);
+  }
+}
+
+async function saveDeviceTypeGroupEdits() {
+  const entries = editedCatalogNames("[data-edit-group-name]");
+  assertUniqueCatalogNames(entries, "Group");
+  const current = new Map(visibleDeviceTypeGroups().map((item) => [item.id, item.name]));
+  for (const entry of entries) {
+    const previous = current.get(entry.id);
+    if (!previous || previous === entry.name) continue;
+    await api(`/api/catalogs/device-type-groups/${entry.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: entry.name }),
+    });
+    if (state.collapsedConfigGroups.has(previous)) {
+      state.collapsedConfigGroups.delete(previous);
+      state.collapsedConfigGroups.add(entry.name);
+    }
+  }
+  state.editingDeviceTypeGroups = false;
+  await refresh();
+  showToast("Device type groups saved");
+}
+
+async function saveDeviceTypeEdits() {
+  const entries = editedCatalogNames("[data-edit-device-type-name]");
+  assertUniqueCatalogNames(entries, "Device type");
+  const current = new Map(visibleDeviceTypes().map((item) => [item.id, item.name]));
+  for (const entry of entries) {
+    const previous = current.get(entry.id);
+    if (!previous || previous === entry.name) continue;
+    await api(`/api/catalogs/device-types/${entry.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: entry.name }),
+    });
+  }
+  state.editingDeviceTypes = false;
+  await refresh();
+  showToast("Device types saved");
+}
+
+function assertUniqueLocationSiblingNames(entries) {
+  const namesById = new Map(entries.map((entry) => [entry.id, entry.name]));
+  const seenByParent = new Map();
+  for (const item of state.catalogs.locations || []) {
+    const name = namesById.get(item.id) || item.name;
+    if (!name) throw new Error("Location name is required");
+    const parentKey = String(item.parent_id || 0);
+    if (!seenByParent.has(parentKey)) seenByParent.set(parentKey, new Set());
+    const seen = seenByParent.get(parentKey);
+    const key = name.toLowerCase();
+    if (seen.has(key)) throw new Error("That option already exists");
+    seen.add(key);
+  }
+}
+
+async function saveLocationEdits() {
+  const entries = editedCatalogNames("[data-edit-location-name]");
+  assertUniqueLocationSiblingNames(entries);
+  const current = new Map((state.catalogs.locations || []).map((item) => [item.id, item.name]));
+  const changed = entries.filter((entry) => current.get(entry.id) !== entry.name);
+  for (const entry of changed) {
+    await api(`/api/catalogs/locations/${entry.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: `__renaming_${entry.id}` }),
+    });
+  }
+  for (const entry of changed) {
+    await api(`/api/catalogs/locations/${entry.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name: entry.name }),
+    });
+  }
+  state.editingLocations = false;
+  state.locationEditDrafts = {};
+  await refresh();
+  showToast("Locations saved");
+}
+
+document.getElementById("edit-locations-btn")?.addEventListener("click", async () => {
+  if (!state.editingLocations) {
+    state.editingLocations = true;
+    state.collapsedConfigLocationTree.clear();
+    renderLocationTree();
+    document.querySelector("[data-edit-location-name]")?.focus();
+    return;
+  }
+  try {
+    await saveLocationEdits();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.getElementById("edit-device-type-groups-btn")?.addEventListener("click", async () => {
+  if (!state.editingDeviceTypeGroups) {
+    state.editingDeviceTypeGroups = true;
+    renderCatalogs();
+    document.querySelector("[data-edit-group-name]")?.focus();
+    return;
+  }
+  try {
+    await saveDeviceTypeGroupEdits();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.getElementById("edit-device-types-btn")?.addEventListener("click", async () => {
+  if (!state.editingDeviceTypes) {
+    state.editingDeviceTypes = true;
+    renderCatalogs();
+    document.querySelector("[data-edit-device-type-name]")?.focus();
+    return;
+  }
+  try {
+    await saveDeviceTypeEdits();
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 document.querySelectorAll(".catalog-form").forEach((catalogForm) => {
   catalogForm.addEventListener("submit", async (event) => {
@@ -4345,15 +4867,29 @@ document.getElementById("change-password-form").addEventListener("submit", async
   }
 });
 
-document.getElementById("save-view-btn").addEventListener("click", async () => {
-  try {
-    await api("/api/auth/view", {
-      method: "PUT",
-      body: JSON.stringify({ view_config: currentViewConfig() }),
-    });
-    showToast("View saved");
-  } catch (error) {
-    showToast(error.message);
+document.getElementById("save-view-btn").addEventListener("click", () => {
+  openSaveViewDialog();
+});
+document.getElementById("close-save-view-btn").addEventListener("click", closeSaveViewDialog);
+document.getElementById("cancel-save-view-btn").addEventListener("click", closeSaveViewDialog);
+document.getElementById("save-view-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveNamedView();
+});
+document.getElementById("save-view-list").addEventListener("click", async (event) => {
+  const applyBtn = event.target.closest("[data-save-view-apply]");
+  const defaultBtn = event.target.closest("[data-save-view-default]");
+  const deleteBtn = event.target.closest("[data-save-view-delete]");
+  if (applyBtn) {
+    await applyNamedView(applyBtn.dataset.saveViewApply);
+    return;
+  }
+  if (defaultBtn) {
+    await setDefaultNamedView(defaultBtn.dataset.saveViewDefault);
+    return;
+  }
+  if (deleteBtn) {
+    await deleteNamedView(deleteBtn.dataset.saveViewDelete);
   }
 });
 

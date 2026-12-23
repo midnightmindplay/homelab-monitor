@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261223-dashboard-root-sections" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261223-named-screen-views" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -105,7 +105,7 @@
           <button type="button" class="menu-btn" data-view="devices">Devices</button>
           <div class="config-menu">
             <button type="button" class="menu-btn" data-view="config">Config</button>
-            <button type="button" class="btn primary" id="save-view-btn" hidden>Save view</button>
+            <button type="button" class="btn primary" id="save-view-btn">Save view</button>
           </div>
           <a class="menu-btn" href="/help">Help</a>
         </nav>
@@ -241,9 +241,10 @@
       <section id="config-panel-locations" class="config-card catalog-panel">
         <h3>Locations</h3>
         <p class="muted">Add a site, then add sublocations under it. Nested locations can go as many layers as you need, such as Casa → Casa Office → Rack 1.</p>
-        <form class="catalog-form" data-catalog="locations">
+        <form class="catalog-form catalog-form-locations" data-catalog="locations">
           <input name="name" maxlength="120" placeholder="Add a site, e.g. Casa" required />
           <button type="submit" class="btn primary">Add location</button>
+          <button type="button" class="btn ghost" id="edit-locations-btn">Edit</button>
         </form>
         <div class="catalog-list location-tree" data-catalog-list="locations" data-sort-list="locations" data-sort-parent=""></div>
       </section>
@@ -251,7 +252,10 @@
       <section id="config-panel-device-types" class="catalog-panel" hidden>
         <div class="device-types-split">
           <section class="config-card device-types-column">
-            <h3>Device type groups</h3>
+            <div class="methods-header">
+              <h3>Device type groups</h3>
+              <button type="button" class="btn ghost" id="edit-device-type-groups-btn">Edit</button>
+            </div>
             <form class="catalog-form" data-catalog="device-type-groups">
               <input name="name" maxlength="120" placeholder="Add a group, e.g. Network devices" required />
               <button type="submit" class="btn primary">Add group</button>
@@ -259,7 +263,10 @@
             <div class="catalog-list" data-catalog-list="device-type-groups" data-sort-list="device-type-groups"></div>
           </section>
           <section class="config-card device-types-column">
-            <h3>Device types</h3>
+            <div class="methods-header">
+              <h3>Device types</h3>
+              <button type="button" class="btn ghost" id="edit-device-types-btn">Edit</button>
+            </div>
             <form class="catalog-form catalog-form-grouped" data-catalog="device-types">
               <input name="name" maxlength="80" placeholder="Add a device type, e.g. Switch" required />
               <select name="group" required></select>
@@ -494,6 +501,32 @@
           <button type="button" class="btn danger ghost" id="delete-host-btn" hidden>Delete</button>
           <div class="dialog-footer-right">
             <button type="button" class="btn ghost" id="cancel-dialog-btn">Cancel</button>
+            <button type="submit" class="btn primary">Save</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="save-view-dialog">
+      <form id="save-view-form" method="dialog">
+        <header class="dialog-header">
+          <h2 id="save-view-title">Save view</h2>
+          <button type="button" class="icon-btn" id="close-save-view-btn" aria-label="Close">×</button>
+        </header>
+        <p class="muted" id="save-view-copy">Save the current screen choices as a named view.</p>
+        <label class="save-view-field">
+          View name
+          <input id="save-view-name" maxlength="80" required />
+        </label>
+        <label class="save-view-default">
+          <input type="checkbox" id="save-view-default" />
+          Make this the default view for this screen
+        </label>
+        <div id="save-view-list" class="save-view-list"></div>
+        <p id="save-view-error" class="form-error" hidden></p>
+        <footer class="dialog-footer">
+          <div class="dialog-footer-right">
+            <button type="button" class="btn ghost" id="cancel-save-view-btn">Cancel</button>
             <button type="submit" class="btn primary">Save</button>
           </div>
         </footer>
