@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261222-version-visible" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261223-topology-explode-3" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -101,6 +101,7 @@
       <div class="topbar-end">
         <nav class="menu" aria-label="Main">
           <button type="button" class="menu-btn active" data-view="dashboard">Dashboard</button>
+          <button type="button" class="menu-btn" data-view="topology">Topology</button>
           <button type="button" class="menu-btn" data-view="devices">Devices</button>
           <div class="config-menu">
             <button type="button" class="menu-btn" data-view="config">Config</button>
@@ -146,6 +147,21 @@
       </div>
       <div id="dashboard-list" class="uptime-list" aria-live="polite"></div>
       <p id="dashboard-update-notice" class="dashboard-update-notice" hidden></p>
+    </section>
+
+    <section id="view-topology" class="view" hidden>
+      <div class="view-toolbar topology-toolbar">
+        <div>
+          <h2>Topology</h2>
+          <p class="muted">Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.</p>
+          <div class="topology-location-filter" id="topology-location-filter">
+            <button type="button" class="menu-btn" id="topology-location-btn" aria-expanded="false" aria-controls="topology-location-menu">Location</button>
+            <div id="topology-location-menu" class="topology-location-menu" hidden></div>
+          </div>
+        </div>
+      </div>
+      <p id="topology-status" class="muted" hidden></p>
+      <div id="topology-map" class="topology-map" aria-live="polite"></div>
     </section>
 
     <section id="view-devices" class="view" hidden>
@@ -543,6 +559,26 @@
           </div>
         </footer>
       </form>
+    </dialog>
+
+    <dialog id="topology-device-dialog">
+      <div class="topology-explode">
+        <header class="dialog-header">
+          <h2 id="topology-explode-title">Device</h2>
+          <button type="button" class="icon-btn" id="topology-explode-close" aria-label="Close">×</button>
+        </header>
+        <div class="topology-explode-body">
+          <div class="topology-explode-photo">
+            <img id="topology-explode-image" alt="" />
+          </div>
+          <div class="topology-explode-info">
+            <p id="topology-explode-meta" class="muted"></p>
+            <p id="topology-explode-status" class="topology-explode-status"></p>
+            <h3>Dependencies</h3>
+            <ul id="topology-explode-deps" class="topology-explode-deps"></ul>
+          </div>
+        </div>
+      </div>
     </dialog>
 
     <div id="toast" class="toast" hidden></div>

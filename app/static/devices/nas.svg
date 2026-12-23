@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="NAS">
+  <rect x="38" y="24" width="84" height="112" rx="12" fill="#d9e2ea"/>
+  <rect x="50" y="40" width="60" height="28" rx="4" fill="#1d2630"/>
+  <rect x="50" y="76" width="60" height="28" rx="4" fill="#1d2630"/>
+  <circle cx="80" cy="120" r="5" fill="#4cc2ff"/>
+  <rect x="58" y="50" width="28" height="8" rx="2" fill="#93a1b0"/>
+  <rect x="58" y="86" width="28" height="8" rx="2" fill="#93a1b0"/>
+</svg>

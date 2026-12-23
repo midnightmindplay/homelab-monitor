@@ -52,6 +52,7 @@ from app.schemas import (
     TcpPingRequest,
     host_to_write_dict,
 )
+from app.topology import build_topology
 from app.unifi import UnifiError, client_from_settings
 from app.vendors import (
     VendorError,
@@ -279,6 +280,7 @@ async def require_login(request: Request, call_next):
 
 VIEW_ROLE_ALLOWED = {
     ("GET", "/api/hosts"),
+    ("GET", "/api/topology"),
     ("GET", "/api/meta"),
     ("GET", "/api/catalogs"),
     ("GET", "/api/auth/me"),
@@ -628,6 +630,11 @@ def delete_catalog_option(
 @app.get("/api/hosts", response_model=list[HostRead])
 def list_hosts() -> list[dict]:
     return db.list_hosts()
+
+
+@app.get("/api/topology")
+def topology() -> dict:
+    return build_topology()
 
 
 @app.post("/api/hosts", response_model=HostRead, status_code=201)

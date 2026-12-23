@@ -11,6 +11,10 @@ const state = {
   query: "",
   view: "dashboard",
   loginView: "dashboard",
+  topology: { configured: false, error: "", nodes: [] },
+  topologyLocations: null,
+  topologyLocationMenuOpen: false,
+  topologyExplodedId: null,
   configView: "locations",
   devicesView: "summary",
   expandedHosts: new Set(),
@@ -141,7 +145,7 @@ function showAuthCard(id) {
 
 function showLoggedOut(setupRequired = false) {
   document.body.classList.add("logged-out");
-  document.body.classList.remove("role-view", "role-admin", "view-dashboard", "view-devices", "view-config");
+  document.body.classList.remove("role-view", "role-admin", "view-dashboard", "view-devices", "view-config", "view-topology");
   state.username = "";
   state.role = "admin";
   state.userId = null;
@@ -174,6 +178,7 @@ function currentViewConfig() {
     dashboardLayout: state.dashboardLayout,
     dashboardMode: state.dashboardMode,
     dashboardLocation: state.dashboardLocation,
+    topologyLocations: state.topologyLocations ? [...state.topologyLocations] : null,
     collapsedDashboardLocations: [...state.collapsedDashboardLocations],
     collapsedConfigGroups: [...state.collapsedConfigGroups],
     collapsedConfigLocations: [...state.collapsedConfigLocations],
@@ -188,6 +193,7 @@ function applyViewConfig(config) {
   state.dashboardLayout = saved.dashboardLayout || "list";
   state.dashboardMode = saved.dashboardMode || "detail";
   state.dashboardLocation = saved.dashboardLocation || "";
+  state.topologyLocations = Array.isArray(saved.topologyLocations) ? new Set(saved.topologyLocations) : null;
   state.devicesView = saved.devicesView || "summary";
   state.groupBy = saved.groupBy || "location";
   state.statusFilter = saved.statusFilter || "all";
@@ -528,7 +534,7 @@ function setView(view) {
     view = "dashboard";
   }
   state.view = view;
-  if (view === "dashboard" || view === "devices") {
+  if (view === "dashboard" || view === "devices" || view === "topology") {
     state.loginView = view;
   }
   document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
@@ -537,9 +543,16 @@ function setView(view) {
   document.getElementById("view-dashboard").hidden = view !== "dashboard";
   document.getElementById("view-devices").hidden = view !== "devices";
   document.getElementById("view-config").hidden = view !== "config";
+  const topologyView = document.getElementById("view-topology");
+  if (topologyView) topologyView.hidden = view !== "topology";
+  if (view !== "topology") {
+    state.topologyLocationMenuOpen = false;
+    closeTopologyExplode();
+  }
   document.body.classList.toggle("view-dashboard", view === "dashboard");
   document.body.classList.toggle("view-devices", view === "devices");
   document.body.classList.toggle("view-config", view === "config");
+  document.body.classList.toggle("view-topology", view === "topology");
   const saveViewBtn = document.getElementById("save-view-btn");
   if (saveViewBtn) saveViewBtn.hidden = view !== "config";
   const topbarConfig = document.getElementById("topbar-config");
@@ -562,6 +575,17 @@ function setView(view) {
   }
   if (view === "config") {
     setConfigView(state.configView);
+  }
+  if (view === "topology") {
+    api("/api/topology")
+      .then((topology) => {
+        state.topology = topology;
+        renderTopology();
+      })
+      .catch((error) => {
+        state.topology = { configured: false, error: error.message, nodes: [] };
+        renderTopology();
+      });
   }
   render();
 }
@@ -1554,6 +1578,309 @@ function render() {
   renderDevices();
   renderConfig();
   renderDiscoverResults();
+  renderTopology();
+}
+
+function latencyLabel(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return `${number.toFixed(number >= 10 ? 0 : 1)} ms`;
+}
+
+function topologyRoleLabel(role) {
+  return {
+    firewall: "Firewall",
+    switch: "Switch",
+    access_point: "Access point",
+    server: "Server",
+    ups: "UPS",
+    isp: "ISP backup",
+  }[role] || "Device";
+}
+
+function topologyChildren(nodes, parentId) {
+  return nodes
+    .filter((node) => (node.parent_id || null) === parentId)
+    .sort((a, b) => (a.port || 99) - (b.port || 99) || String(a.name || "").localeCompare(String(b.name || "")));
+}
+
+function topologyDepth(node, byId) {
+  let depth = 0;
+  let current = node;
+  const seen = new Set();
+  while (current && current.parent_id && byId[current.parent_id] && !seen.has(current.id)) {
+    seen.add(current.id);
+    current = byId[current.parent_id];
+    depth += 1;
+  }
+  return depth;
+}
+
+function topologyPortLine(node) {
+  if (!node.port) return "";
+  const bits = [`P${node.port}`];
+  if (node.link_speed) bits.push(node.link_speed);
+  return bits.join(" ");
+}
+
+function topologyStatusLabel(status) {
+  return {
+    up: "Up",
+    degraded: "Warning",
+    down: "Down",
+  }[status] || "Unknown";
+}
+
+function topologyNodeById(nodeId) {
+  return ((state.topology && state.topology.nodes) || []).find((node) => node.id === nodeId) || null;
+}
+
+function topologyAncestors(node, byId) {
+  const list = [];
+  let current = node;
+  const seen = new Set();
+  while (current && current.parent_id && byId[current.parent_id] && !seen.has(current.id)) {
+    seen.add(current.id);
+    current = byId[current.parent_id];
+    list.push(current);
+  }
+  return list;
+}
+
+function topologyDescendants(node, nodes) {
+  const list = [];
+  const walk = (parentId) => {
+    for (const child of topologyChildren(nodes, parentId)) {
+      list.push(child);
+      walk(child.id);
+    }
+  };
+  walk(node.id);
+  return list;
+}
+
+function renderTopologyDependency(node, relation) {
+  const status = node.status || "unknown";
+  const bits = [relation, topologyRoleLabel(node.role)];
+  if (node.ip) bits.push(node.ip);
+  if (node.port) bits.push(`P${node.port}`);
+  return `
+    <li class="topology-explode-dep status-${escapeHtml(status)}">
+      <strong>${escapeHtml(node.name || "Device")}</strong>
+      <span>${escapeHtml(bits.join(" · "))}</span>
+      <span>${escapeHtml(topologyStatusLabel(status))}</span>
+    </li>
+  `;
+}
+
+function closeTopologyExplode() {
+  const dialog = document.getElementById("topology-device-dialog");
+  state.topologyExplodedId = null;
+  if (dialog && dialog.open) dialog.close();
+}
+
+function renderTopologyExplode() {
+  const dialog = document.getElementById("topology-device-dialog");
+  if (!dialog || !state.topologyExplodedId) return;
+  const nodes = (state.topology && state.topology.nodes) || [];
+  const node = topologyNodeById(state.topologyExplodedId);
+  if (!node) {
+    closeTopologyExplode();
+    return;
+  }
+  const byId = Object.fromEntries(nodes.map((item) => [item.id, item]));
+  const ancestors = topologyAncestors(node, byId);
+  const descendants = topologyDescendants(node, nodes);
+  const title = document.getElementById("topology-explode-title");
+  const image = document.getElementById("topology-explode-image");
+  const meta = document.getElementById("topology-explode-meta");
+  const status = document.getElementById("topology-explode-status");
+  const deps = document.getElementById("topology-explode-deps");
+  if (title) title.textContent = node.name || "Device";
+  if (image) {
+    image.src = node.image || "/static/devices/server.svg";
+    image.alt = node.name || "Device";
+  }
+  if (meta) {
+    meta.textContent = [topologyRoleLabel(node.role), node.ip, node.location, latencyLabel(node.latency_ms)]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (status) {
+    status.className = `topology-explode-status status-${node.status || "unknown"}`;
+    status.textContent = topologyStatusLabel(node.status);
+  }
+  if (deps) {
+    const rows = [
+      ...ancestors.map((item) => renderTopologyDependency(item, "Depends on")),
+      ...descendants.map((item) => renderTopologyDependency(item, "Used by")),
+    ];
+    deps.innerHTML = rows.length ? rows.join("") : `<li class="muted">No dependencies.</li>`;
+  }
+  if (!dialog.open) dialog.showModal();
+}
+
+function openTopologyExplode(nodeId) {
+  state.topologyExplodedId = nodeId;
+  renderTopologyExplode();
+}
+
+function renderTopologyCard(node) {
+  const portLine = topologyPortLine(node);
+  return `
+    <article class="topology-node status-${escapeHtml(node.status || "unknown")}" data-node-id="${escapeHtml(node.id)}" data-parent-id="${escapeHtml(node.parent_id || "")}" data-port="${escapeHtml(node.port || "")}" role="button" tabindex="0" aria-label="${escapeHtml(node.name || "Device")}">
+      ${portLine ? `<p class="topology-port">${escapeHtml(portLine)}</p>` : ""}
+      <p class="topology-role">${escapeHtml(topologyRoleLabel(node.role))}</p>
+      <h3>${escapeHtml(node.name || "Device")}</h3>
+      <p class="muted">${escapeHtml(node.ip || "")}</p>
+      <p class="topology-latency">${escapeHtml(latencyLabel(node.latency_ms))}</p>
+    </article>
+  `;
+}
+
+function topologyCardPoint(card, edge, offsetY = 0) {
+  const canvas = card.closest(".topology-canvas");
+  if (!canvas) return null;
+  const rect = card.getBoundingClientRect();
+  const canvasRect = canvas.getBoundingClientRect();
+  const y = rect.top - canvasRect.top + rect.height / 2 + offsetY;
+  if (edge === "left") {
+    return { x: rect.left - canvasRect.left, y };
+  }
+  return { x: rect.right - canvasRect.left, y };
+}
+
+function drawTopologyLines() {
+  const map = document.getElementById("topology-map");
+  const canvas = map && map.querySelector(".topology-canvas");
+  const svg = map && map.querySelector(".topology-lines");
+  if (!canvas || !svg || state.view !== "topology") return;
+  const width = Math.max(canvas.scrollWidth, canvas.clientWidth);
+  const height = Math.max(canvas.scrollHeight, canvas.clientHeight);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  const nodes = (state.topology && state.topology.nodes) || [];
+  const childrenByParent = {};
+  for (const node of nodes) {
+    if (!node.parent_id) continue;
+    if (!childrenByParent[node.parent_id]) childrenByParent[node.parent_id] = [];
+    childrenByParent[node.parent_id].push(node);
+  }
+  const parts = [];
+  for (const node of nodes) {
+    if (!node.parent_id) continue;
+    const child = canvas.querySelector(`[data-node-id="${CSS.escape(node.id)}"]`);
+    const parent = canvas.querySelector(`[data-node-id="${CSS.escape(node.parent_id)}"]`);
+    if (!child || !parent) continue;
+    const siblings = (childrenByParent[node.parent_id] || []).slice().sort((a, b) => (a.port || 99) - (b.port || 99));
+    const index = Math.max(0, siblings.findIndex((item) => item.id === node.id));
+    const spread = siblings.length > 1 ? (index - (siblings.length - 1) / 2) * 10 : 0;
+    const start = topologyCardPoint(parent, "right", spread);
+    const end = topologyCardPoint(child, "left");
+    if (!start || !end) continue;
+    const midX = start.x + Math.max(36, (end.x - start.x) / 2);
+    parts.push(`<path class="topology-line" d="M ${start.x} ${start.y} C ${midX} ${start.y}, ${midX} ${end.y}, ${end.x} ${end.y}" />`);
+  }
+  svg.innerHTML = parts.join("");
+}
+
+function topologyLocationName(node) {
+  return String(node.location || "").trim() || "Unassigned";
+}
+
+function topologyLocationChoices() {
+  const names = (state.catalogs.locations || []).map((item) => item.name).filter(Boolean);
+  const seen = new Set(names);
+  for (const node of (state.topology && state.topology.nodes) || []) {
+    const location = topologyLocationName(node);
+    if (!seen.has(location)) {
+      seen.add(location);
+      names.push(location);
+    }
+  }
+  return names;
+}
+
+function selectedTopologyLocations() {
+  const choices = topologyLocationChoices();
+  if (!state.topologyLocations) return new Set(choices);
+  return new Set([...state.topologyLocations].filter((location) => choices.includes(location)));
+}
+
+function renderTopologyLocationFilter() {
+  const button = document.getElementById("topology-location-btn");
+  const menu = document.getElementById("topology-location-menu");
+  if (!button || !menu) return;
+  const choices = topologyLocationChoices();
+  const selected = selectedTopologyLocations();
+  button.setAttribute("aria-expanded", state.topologyLocationMenuOpen ? "true" : "false");
+  button.classList.toggle("active", state.topologyLocationMenuOpen || (choices.length > 0 && selected.size !== choices.length));
+  menu.hidden = !state.topologyLocationMenuOpen;
+  if (!choices.length) {
+    menu.innerHTML = `<p class="muted">No locations yet.</p>`;
+    return;
+  }
+  menu.innerHTML = choices
+    .map(
+      (location) => `
+        <label>
+          <input type="checkbox" data-topology-location="${escapeHtml(location)}" ${selected.has(location) ? "checked" : ""} />
+          <span>${escapeHtml(location)}</span>
+        </label>
+      `
+    )
+    .join("");
+}
+
+function setTopologyLocationMenuOpen(open) {
+  state.topologyLocationMenuOpen = Boolean(open);
+  renderTopologyLocationFilter();
+}
+
+function renderTopology() {
+  const map = document.getElementById("topology-map");
+  const status = document.getElementById("topology-status");
+  if (!map) return;
+  renderTopologyLocationFilter();
+  const topology = state.topology || { nodes: [], error: "" };
+  const selected = selectedTopologyLocations();
+  const nodes = (topology.nodes || []).filter((node) => selected.has(topologyLocationName(node)));
+  if (status) {
+    status.hidden = !topology.error;
+    status.textContent = topology.error || "";
+  }
+  if (!(topology.nodes || []).length) {
+    map.innerHTML = `<p class="muted">No firewall, switch, access point, or server connections to show yet.</p>`;
+    closeTopologyExplode();
+    return;
+  }
+  if (!nodes.length) {
+    map.innerHTML = `<p class="muted">No devices in the selected locations.</p>`;
+    if (state.topologyExplodedId) renderTopologyExplode();
+    return;
+  }
+  const byId = Object.fromEntries(nodes.map((node) => [node.id, node]));
+  const layers = [];
+  for (const node of nodes) {
+    const depth = topologyDepth(node, byId);
+    if (!layers[depth]) layers[depth] = [];
+    layers[depth].push(node);
+  }
+  for (const layer of layers) {
+    layer.sort((a, b) => (a.port || 0) - (b.port || 0) || String(a.name || "").localeCompare(String(b.name || "")));
+  }
+  map.innerHTML = `
+    <div class="topology-canvas">
+      <svg class="topology-lines" aria-hidden="true"></svg>
+      ${layers
+        .map((layer) => `<div class="topology-layer">${layer.map((node) => renderTopologyCard(node)).join("")}</div>`)
+        .join("")}
+    </div>
+  `;
+  window.requestAnimationFrame(drawTopologyLines);
+  if (state.topologyExplodedId) renderTopologyExplode();
 }
 
 function methodRow(method = { type: "ssh", target: "", label: "", poll_interval_seconds: 60 }) {
@@ -1702,23 +2029,31 @@ async function refresh() {
     state.hosts = hosts;
     state.meta = meta;
     state.catalogs = catalogs;
+    if (state.view === "topology") {
+      state.topology = await api("/api/topology");
+    }
     render();
     return;
   }
-  const [hosts, meta, catalogs, controller, discovery, integrations] = await Promise.all([
+  const requests = [
     api("/api/hosts"),
     api("/api/meta"),
     api("/api/catalogs"),
     api("/api/controller"),
     api("/api/discovery/settings"),
     api("/api/integrations"),
-  ]);
+  ];
+  if (state.view === "topology") {
+    requests.push(api("/api/topology"));
+  }
+  const [hosts, meta, catalogs, controller, discovery, integrations, topology] = await Promise.all(requests);
   state.hosts = hosts;
   state.meta = meta;
   state.catalogs = catalogs;
   state.controller = controller;
   state.discovery = discovery;
   state.integrations = integrations;
+  if (topology) state.topology = topology;
   if (dragSession) {
     renderDashboard();
     renderDevices();
@@ -1808,6 +2143,62 @@ configDeviceList.addEventListener("click", handleHostAction);
 document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
   button.addEventListener("click", () => setView(button.dataset.view));
 });
+const topologyLocationBtn = document.getElementById("topology-location-btn");
+const topologyLocationMenu = document.getElementById("topology-location-menu");
+if (topologyLocationBtn) {
+  topologyLocationBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setTopologyLocationMenuOpen(!state.topologyLocationMenuOpen);
+  });
+}
+if (topologyLocationMenu) {
+  topologyLocationMenu.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+  topologyLocationMenu.addEventListener("change", (event) => {
+    const input = event.target.closest("input[data-topology-location]");
+    if (!input) return;
+    const selected = selectedTopologyLocations();
+    if (input.checked) selected.add(input.dataset.topologyLocation);
+    else selected.delete(input.dataset.topologyLocation);
+    state.topologyLocations = selected;
+    renderTopology();
+  });
+}
+document.addEventListener("click", () => {
+  if (state.topologyLocationMenuOpen) setTopologyLocationMenuOpen(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.topologyLocationMenuOpen) setTopologyLocationMenuOpen(false);
+});
+const topologyMap = document.getElementById("topology-map");
+if (topologyMap) {
+  topologyMap.addEventListener("click", (event) => {
+    const card = event.target.closest(".topology-node");
+    if (!card) return;
+    openTopologyExplode(card.dataset.nodeId);
+  });
+  topologyMap.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const card = event.target.closest(".topology-node");
+    if (!card) return;
+    event.preventDefault();
+    openTopologyExplode(card.dataset.nodeId);
+  });
+}
+const topologyExplodeDialog = document.getElementById("topology-device-dialog");
+const topologyExplodeClose = document.getElementById("topology-explode-close");
+if (topologyExplodeClose) {
+  topologyExplodeClose.addEventListener("click", () => closeTopologyExplode());
+}
+if (topologyExplodeDialog) {
+  topologyExplodeDialog.addEventListener("close", () => {
+    state.topologyExplodedId = null;
+  });
+  topologyExplodeDialog.addEventListener("click", (event) => {
+    if (event.target === topologyExplodeDialog) closeTopologyExplode();
+  });
+}
 document.querySelectorAll("[data-config-view]").forEach((button) => {
   button.addEventListener("click", () => setConfigView(button.dataset.configView));
 });
@@ -3038,5 +3429,8 @@ setAddDeviceFormVisible(false);
 setIntegrationFormVisible(false);
 setConfigView("locations");
 setView("dashboard");
-window.addEventListener("resize", syncStickyOffset);
+window.addEventListener("resize", () => {
+  syncStickyOffset();
+  drawTopologyLines();
+});
 boot();

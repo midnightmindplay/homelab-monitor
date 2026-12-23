@@ -27,6 +27,7 @@
         <a href="#roles">Roles</a>
         <a href="#save-view">Save view</a>
         <a href="#dashboard">Dashboard</a>
+        <a href="#topology">Topology</a>
         <a href="#devices">Devices</a>
         <a href="#config">Config</a>
         <a href="#locations">Locations</a>
@@ -59,7 +60,7 @@
           <p>Homelab Monitor is a local web app for keeping an inventory of homelab devices, grouping them by location and device type, and checking whether those devices are up.</p>
           <p>Open the app in a browser on <code>{{HOSTNAME}}</code> at <code>{{LOCAL_URL}}</code>. From another computer on the same network, use <code>{{PRIMARY_LAN_URL}}</code> or one of the other addresses listed under This install.</p>
           <p>The first visit asks you to create the first account. That account is an Admin. After that, the app shows a sign-in screen.</p>
-          <p>After sign-in, the Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.1</strong>.</p>
+          <p>After sign-in, the Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.1</strong>. Use the top menu to open Dashboard, Topology, Devices, or Config.</p>
         </section>
 
         <section id="updates">
@@ -80,8 +81,8 @@
 
         <section id="roles">
           <h2>Roles</h2>
-          <p><strong>Admin</strong> can use every screen: Dashboard, Devices, and Config. Admins can add and edit inventory, manage users, save integrations, and run Discover.</p>
-          <p><strong>View only</strong> can open the Dashboard and Config. On Config, a view-only account can change Dashboard layout choices and press <strong>Save view</strong>. View only cannot open Devices, run checks, or change inventory, users, integrations, or discovery.</p>
+          <p><strong>Admin</strong> can use every screen: Dashboard, Topology, Devices, and Config. Admins can add and edit inventory, manage users, save integrations, and run Discover.</p>
+          <p><strong>View only</strong> can open the Dashboard, Topology, and Config. On Config, a view-only account can change Dashboard layout choices and press <strong>Save view</strong>. View only cannot open Devices, run checks, or change inventory, users, integrations, or discovery.</p>
         </section>
 
         <section id="save-view">
@@ -112,6 +113,16 @@
           <p>If any connection method is down while another is up, the device summary turns yellow. Expand a device to hide the summary and see each connection method. A down method is shown in red.</p>
           <p>Admins can click a device on any Dashboard layout to open that device on Devices in Detail view, with a shadow around the device box in its current status color. View-only accounts stay on the Dashboard.</p>
           <p><strong>Expand all</strong> opens every expandable device. <strong>Check all</strong> is available to Admins and runs an immediate check of every device.</p>
+        </section>
+
+        <section id="topology">
+          <h2>Topology</h2>
+          <p>The top menu has <strong>Dashboard</strong>, <strong>Topology</strong>, <strong>Devices</strong>, and <strong>Config</strong>. Dashboard returns to the home screen. Topology shows the network map.</p>
+          <p>The map runs left to right, starting at the firewall, then switches, then access points. Servers from inventory are included. Workstations, printers, phones, and other end-user devices are left off.</p>
+          <p>Each device is a square. The square shows the connection first, such as <strong>P1 1G</strong>, then the role, the device name, the IP address, and the latency. Lines connect each square to the device it depends on.</p>
+          <p>Press <strong>Location</strong> under the Topology description to choose which locations to show. You can select any combination of locations.</p>
+          <p>A warning device blinks a yellow halo. A down device blinks a red halo. Click a square to open the device image and a list of dependencies, colored by status.</p>
+          <p>Save a UniFi API key or local login under Config → Integrations so Topology can read switch ports and uplinks.</p>
         </section>
 
         <section id="devices">

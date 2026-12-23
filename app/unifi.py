@@ -187,6 +187,27 @@ class UnifiClient:
         self.login()
         return self._inventory_from_classic_api()
 
+    def list_classic_network(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if not self.configured():
+            raise UnifiError("Save a UniFi API key or local username and password first")
+        if self.api_key:
+            try:
+                headers = self._api_key_headers()
+                site = self._classic_site_with_headers(headers)
+                return (
+                    self._classic_list_with_headers(f"/proxy/network/api/s/{site}/stat/device", headers),
+                    self._classic_list_with_headers(f"/proxy/network/api/s/{site}/stat/sta", headers),
+                )
+            except UnifiError:
+                if not (self.username and self.password):
+                    raise
+        self.login()
+        site = self._classic_site()
+        return (
+            self._classic_list(f"/proxy/network/api/s/{site}/stat/device"),
+            self._classic_list(f"/proxy/network/api/s/{site}/stat/sta"),
+        )
+
     def _paged_integration(self, path: str) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         offset = 0
@@ -264,7 +285,10 @@ class UnifiClient:
         return "default"
 
     def _classic_list(self, path: str) -> list[dict[str, Any]]:
-        payload = self._request("GET", path, headers=self._session_headers())
+        return self._classic_list_with_headers(path, self._session_headers())
+
+    def _classic_list_with_headers(self, path: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+        payload = self._request("GET", path, headers=headers)
         data = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(data, list):
             raise UnifiError("The UniFi controller returned an unexpected classic API response")
