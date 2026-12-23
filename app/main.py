@@ -695,9 +695,9 @@ def list_hosts() -> list[dict]:
 
 
 @app.post("/api/icons/poll")
-def poll_unifi_icons() -> dict[str, str]:
-    unifi_icons.poll_icons(force=True)
-    return {"status": "ok"}
+def poll_unifi_icons() -> dict[str, object]:
+    changed = unifi_icons.poll_icons(force=True)
+    return {"status": "ok", "changed": changed}
 
 
 @app.get("/api/topology")

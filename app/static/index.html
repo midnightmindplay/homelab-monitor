@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261223-unifi-topology-icons" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261223-dashboard-root-sections" />
   </head>
   <body class="logged-out">
     <div id="auth-screen" class="auth-screen">
@@ -153,17 +153,28 @@
 
     <section id="view-topology" class="view" hidden>
       <div class="view-toolbar topology-toolbar">
-        <div>
+        <div class="topology-toolbar-copy">
           <h2>Topology</h2>
-          <p class="muted">Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.</p>
-          <div class="topology-location-filter" id="topology-location-filter">
-            <button type="button" class="menu-btn" id="topology-location-btn" aria-expanded="false" aria-controls="topology-location-menu">Location</button>
-            <div id="topology-location-menu" class="topology-location-menu" hidden></div>
+          <p class="muted" id="topology-intro">Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.</p>
+          <div class="topology-toolbar-actions">
+            <div class="topology-filter-buttons">
+              <div class="topology-location-filter" id="topology-location-filter">
+                <button type="button" class="menu-btn" id="topology-location-btn" aria-expanded="false" aria-controls="topology-location-menu">Location</button>
+              </div>
+              <div class="topology-device-filter" id="topology-device-filter">
+                <button type="button" class="menu-btn" id="topology-device-btn" aria-expanded="false" aria-controls="topology-device-menu">Devices</button>
+                <div id="topology-device-menu" class="topology-device-menu" hidden></div>
+              </div>
+            </div>
+            <button type="button" class="menu-btn" id="topology-orientation-btn">Vertical</button>
           </div>
         </div>
       </div>
       <p id="topology-status" class="muted" hidden></p>
-      <div id="topology-map" class="topology-map" aria-live="polite"></div>
+      <div class="topology-layout" id="topology-layout">
+        <div id="topology-location-menu" class="topology-location-menu" hidden></div>
+        <div id="topology-map" class="topology-map" aria-live="polite"></div>
+      </div>
     </section>
 
     <section id="view-devices" class="view" hidden>

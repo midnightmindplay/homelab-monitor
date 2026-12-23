@@ -14,6 +14,9 @@ const state = {
   topology: { configured: false, error: "", nodes: [] },
   topologyLocations: null,
   topologyLocationMenuOpen: false,
+  topologyDeviceTypes: null,
+  topologyDeviceMenuOpen: false,
+  topologyOrientation: "horizontal",
   topologyExplodedId: null,
   configView: "locations",
   devicesView: "summary",
@@ -185,6 +188,8 @@ function currentViewConfig() {
     dashboardLocation: state.dashboardLocation,
     dashboardSplitScreen: state.dashboardSplitScreen,
     topologyLocations: state.topologyLocations ? [...state.topologyLocations] : null,
+    topologyDeviceTypes: state.topologyDeviceTypes ? [...state.topologyDeviceTypes] : null,
+    topologyOrientation: state.topologyOrientation === "vertical" ? "vertical" : "horizontal",
     collapsedDashboardLocations: [...state.collapsedDashboardLocations],
     collapsedDevicesLocations: [...state.collapsedDevicesLocations],
     collapsedConfigGroups: [...state.collapsedConfigGroups],
@@ -202,6 +207,8 @@ function applyViewConfig(config) {
   state.dashboardLocation = saved.dashboardLocation || "";
   state.dashboardSplitScreen = Boolean(saved.dashboardSplitScreen);
   state.topologyLocations = Array.isArray(saved.topologyLocations) ? new Set(saved.topologyLocations) : null;
+  state.topologyDeviceTypes = Array.isArray(saved.topologyDeviceTypes) ? new Set(saved.topologyDeviceTypes) : null;
+  state.topologyOrientation = saved.topologyOrientation === "vertical" ? "vertical" : "horizontal";
   state.devicesView = saved.devicesView || "summary";
   state.groupBy = saved.groupBy || "location";
   state.statusFilter = saved.statusFilter || "all";
@@ -255,10 +262,10 @@ async function enterApp(username) {
     if (card) card.hidden = true;
   });
   applyRoleChrome();
-  applyViewConfig(me.view_config || {});
   await refreshUpdateStatus();
-  await pollUnifiIcons();
+  applyViewConfig(me.view_config || {});
   await refresh();
+  startBackgroundIconPoll();
   if (!state.refreshTimer) {
     state.refreshTimer = window.setInterval(() => {
       if (dragSession || document.body.classList.contains("logged-out")) return;
@@ -583,6 +590,7 @@ function setView(view) {
   if (topologyView) topologyView.hidden = !(view === "topology" || splitScreen);
   if (!topologyPaneVisible()) {
     state.topologyLocationMenuOpen = false;
+    state.topologyDeviceMenuOpen = false;
     closeTopologyExplode();
   }
   document.body.classList.toggle("view-dashboard", view === "dashboard");
@@ -696,8 +704,8 @@ function renderDashboardLocationHeader(location, hosts, collapsed) {
   const problemNames = problems.map((host) => host.name).join(", ");
   return `
     <h3>
-      <button type="button" class="catalog-collapse" data-collapse-dashboard-location="${escapeHtml(location)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(location)}">${collapsed ? "▸" : "▾"}</button>
-      <span>${escapeHtml(location)} (${hosts.length})</span>
+      <button type="button" class="catalog-collapse" data-collapse-dashboard-location="${escapeHtml(location)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(dashboardLocationLabel(location))}">${collapsed ? "▸" : "▾"}</button>
+      <span>${escapeHtml(dashboardLocationLabel(location))} (${hosts.length})</span>
       ${problemNames ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
     </h3>
   `;
@@ -720,12 +728,12 @@ function renderDashboardLocationCard(location, hosts, { selectable = false, comp
   const health = locationHealth(hosts);
   const selected = state.dashboardLocation === location;
   const cardsLayout = state.dashboardLayout === "cards";
-  const showDevices = !compact && (cardsLayout || state.dashboardMode !== "collapsed");
+  const showDevices = !compact && state.dashboardMode !== "collapsed";
   const problemClass = !cardsLayout && problems.length ? " has-problem" : "";
   return `
     <article class="location-card ${escapeHtml(health)}${problemClass}${selected ? " selected" : ""}" ${selectable ? `data-dashboard-location="${escapeHtml(location)}"` : ""}>
       <header>
-        <strong>${escapeHtml(location)} (${hosts.length})</strong>
+        <strong>${escapeHtml(dashboardLocationLabel(location))} (${hosts.length})</strong>
         ${problemNames && !cardsLayout ? `<span class="uptime-location-problems">${escapeHtml(problemNames)}</span>` : ""}
       </header>
       <p class="location-card-status">${escapeHtml(locationCountLabel(hosts))}</p>
@@ -743,6 +751,12 @@ function locationFullName(locationName) {
   return item ? locationKey(item) : locationName;
 }
 
+function dashboardLocationLabel(locationName) {
+  return String(locationFullName(locationName) || locationName || "")
+    .split(" / ")
+    .join(" • ");
+}
+
 function locationRootName(locationName) {
   const item = locationItemByKey(locationName);
   if (!item) return locationName;
@@ -758,40 +772,57 @@ function locationRootName(locationName) {
 
 function renderDashboardWallTile(location, hosts) {
   const health = locationHealth(hosts);
-  const fullLocation = locationFullName(location);
+  const fullLocation = dashboardLocationLabel(location);
   return `
     <article class="wall-tile" data-dashboard-location="${escapeHtml(location)}">
       <p class="wall-tile-kicker">${escapeHtml(health === "up" ? "Healthy" : health === "degraded" ? "Warning" : health === "down" ? "Down" : "Unknown")}</p>
       <h3>${escapeHtml(fullLocation)}</h3>
       <p class="wall-tile-count">${hosts.length} device${hosts.length === 1 ? "" : "s"}</p>
       <p>${escapeHtml(locationCountLabel(hosts))}</p>
-      <div class="wall-tile-devices">${hosts
-        .map((host) => {
-          if (state.dashboardMode === "expanded") return renderDashboardHost(host);
-          return `<span class="wall-device ${escapeHtml(host.last_status || "unknown")}" data-dashboard-host="${host.id}">${escapeHtml(host.name)}</span>`;
-        })
-        .join("")}</div>
+      ${
+        state.dashboardMode === "collapsed"
+          ? ""
+          : `<div class="wall-tile-devices">${hosts
+              .map((host) => {
+                if (state.dashboardMode === "expanded") return renderDashboardHost(host);
+                return `<span class="wall-device ${escapeHtml(host.last_status || "unknown")}" data-dashboard-host="${host.id}">${escapeHtml(host.name)}</span>`;
+              })
+              .join("")}</div>`
+      }
     </article>
   `;
 }
 
-function renderDashboardWall(groups) {
+function dashboardRootGroups(groups) {
   const grouped = new Map();
   for (const [location, hosts] of groups) {
     const root = locationRootName(location);
     if (!grouped.has(root)) grouped.set(root, []);
     grouped.get(root).push([location, hosts]);
   }
-  return [...grouped.entries()]
-    .map(([root, items]) => {
-      const hostCount = items.reduce((total, [, hosts]) => total + hosts.length, 0);
-      return `
-        <section class="wall-location-group">
-          <h2>${escapeHtml(root)} (${hostCount})</h2>
-          <div class="wall-grid">${items.map(([location, hosts]) => renderDashboardWallTile(location, hosts)).join("")}</div>
-        </section>
-      `;
-    })
+  return [...grouped.entries()];
+}
+
+function renderDashboardRootSection(root, items, innerHtml) {
+  const hosts = items.flatMap(([, groupHosts]) => groupHosts);
+  const problems = dashboardProblemHosts(hosts);
+  return `
+    <section class="dashboard-location-section${problems.length ? " has-problem" : ""}">
+      <h2>${escapeHtml(root)} (${hosts.length})</h2>
+      ${innerHtml}
+    </section>
+  `;
+}
+
+function renderDashboardWall(groups) {
+  return dashboardRootGroups(groups)
+    .map(([root, items]) =>
+      renderDashboardRootSection(
+        root,
+        items,
+        `<div class="wall-grid">${items.map(([location, hosts]) => renderDashboardWallTile(location, hosts)).join("")}</div>`
+      )
+    )
     .join("");
 }
 
@@ -822,9 +853,17 @@ function renderDashboard() {
   dashboardList.className = `uptime-list layout-${state.dashboardLayout} mode-${state.dashboardMode}`;
 
   if (state.dashboardLayout === "cards") {
-    dashboardList.innerHTML = `<div class="location-card-grid">${groups
-      .map(([location, hosts]) => renderDashboardLocationCard(location, hosts, { selectable: true }))
-      .join("")}</div>`;
+    dashboardList.innerHTML = dashboardRootGroups(groups)
+      .map(([root, items]) =>
+        renderDashboardRootSection(
+          root,
+          items,
+          `<div class="location-card-grid">${items
+            .map(([location, hosts]) => renderDashboardLocationCard(location, hosts, { selectable: true }))
+            .join("")}</div>`
+        )
+      )
+      .join("");
   } else if (state.dashboardLayout === "wall") {
     dashboardList.innerHTML = renderDashboardWall(groups);
   } else if (state.dashboardLayout === "split") {
@@ -833,8 +872,16 @@ function renderDashboard() {
     dashboardList.innerHTML = `
       <div class="dashboard-split">
         <div class="dashboard-split-locations">
-          ${groups
-            .map(([name, items]) => renderDashboardLocationCard(name, items, { selectable: true, compact: true }))
+          ${dashboardRootGroups(groups)
+            .map(([root, items]) =>
+              renderDashboardRootSection(
+                root,
+                items,
+                items
+                  .map(([name, groupHosts]) => renderDashboardLocationCard(name, groupHosts, { selectable: true, compact: true }))
+                  .join("")
+              )
+            )
             .join("")}
         </div>
         <div class="dashboard-split-detail">
@@ -843,18 +890,19 @@ function renderDashboard() {
       </div>
     `;
   } else {
-    dashboardList.innerHTML = `
-      <div class="location-strip">
-        ${groups
+    dashboardList.innerHTML = dashboardRootGroups(groups)
+      .map(([root, items]) => {
+        const strip = items
           .map(([location, hosts]) => {
             const problems = dashboardProblemHosts(hosts);
             const health = locationHealth(hosts);
-            return `<button type="button" class="location-strip-item ${escapeHtml(health)}${problems.length ? " has-problem" : ""}" data-dashboard-location="${escapeHtml(location)}">${escapeHtml(location)} · ${escapeHtml(locationCountLabel(hosts))}${problems.length ? ` · ${escapeHtml(problems.map((host) => host.name).join(", "))}` : ""}</button>`;
+            return `<button type="button" class="location-strip-item ${escapeHtml(health)}${problems.length ? " has-problem" : ""}" data-dashboard-location="${escapeHtml(location)}">${escapeHtml(dashboardLocationLabel(location))} · ${escapeHtml(locationCountLabel(hosts))}${problems.length ? ` · ${escapeHtml(problems.map((host) => host.name).join(", "))}` : ""}</button>`;
           })
-          .join("")}
-      </div>
-      ${groups.map(([location, hosts]) => renderDashboardLocationList(location, hosts)).join("")}
-    `;
+          .join("");
+        const lists = items.map(([location, hosts]) => renderDashboardLocationList(location, hosts)).join("");
+        return renderDashboardRootSection(root, items, `<div class="location-strip">${strip}</div>${lists}`);
+      })
+      .join("");
   }
   syncDashboardExpandButton();
 }
@@ -909,7 +957,7 @@ function renderDeviceCard(host) {
         </div>
         <span class="status ${escapeHtml(host.last_status)}">${escapeHtml(formatChecked(host))}</span>
       </div>
-      <p class="muted">${escapeHtml(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.model || "No model")}</p>
+      <div class="muted">${renderLocationPathTree(host.location || "No location")} · ${escapeHtml(host.device_type || "No device type")} · ${escapeHtml(host.model || "No model")}</div>
       <div class="tags">${tags}</div>
       <div class="methods">${methods || '<span class="muted">No connection methods</span>'}</div>
       <p class="muted">${escapeHtml(host.last_check_detail || "")}</p>
@@ -1039,14 +1087,14 @@ function renderDevicesLocationGroup(locationRef, hostsByLoc, depth = 0) {
     : "";
   const direct = hostsByLoc.get(locationName) || [];
   return `
-    <section class="group device-location${depth ? " nested" : ""}${collapsed ? " collapsed" : ""}" style="--location-depth: ${depth}">
+    <section class="group device-location location-rel-node${depth ? " nested" : ""}${collapsed ? " collapsed" : ""}" style="--location-depth: ${depth}">
       <h2>
         <button type="button" class="catalog-collapse" data-collapse-devices-location="${escapeHtml(locationName)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(displayName)}">${collapsed ? "▸" : "▾"}</button>
         <span>${escapeHtml(displayName)} (${subtree.length})</span>
       </h2>
       <div class="device-location-body"${collapsed ? " hidden" : ""}>
         ${direct.length ? renderDevicesTypeBlocks(locationName, direct) : ""}
-        ${childHtml}
+        ${childHtml ? `<div class="location-rel-branch">${childHtml}</div>` : ""}
       </div>
     </section>
   `;
@@ -1063,7 +1111,7 @@ function renderDevicesLocationTree(hosts) {
     .sort((a, b) => a.localeCompare(b))
     .map((name) => renderDevicesLocationGroup(name, hostsByLoc, 0))
     .join("");
-  return `${roots}${extras}`;
+  return `<div class="location-rel-tree">${roots}${extras}</div>`;
 }
 
 function renderDevices() {
@@ -1085,6 +1133,7 @@ function renderDevices() {
 
   if (state.groupBy === "location") {
     board.innerHTML = renderDevicesLocationTree(hosts);
+    scheduleLocationRelationAlign(board);
     return;
   }
 
@@ -1154,6 +1203,171 @@ function locationDepth(item) {
   return depth;
 }
 
+function locationDisplayName(locationName) {
+  const item = locationItemByKey(locationName);
+  if (item) return item.name;
+  const text = String(locationName || "").trim();
+  if (!text) return "";
+  const parts = text.split(" / ");
+  return parts[parts.length - 1] || text;
+}
+
+function locationAncestorItems(locationName) {
+  const item = locationItemByKey(locationName);
+  if (!item) return [];
+  const byId = locationByIdMap();
+  const chain = [];
+  const seen = new Set();
+  let current = item;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    chain.unshift(current);
+    current = current.parent_id ? byId[current.parent_id] : null;
+  }
+  return chain;
+}
+
+function renderLocationPathTree(locationName) {
+  const chain = locationAncestorItems(locationName);
+  if (!chain.length) {
+    return `<span class="location-path-name">${escapeHtml(locationDisplayName(locationName) || locationName || "No location")}</span>`;
+  }
+  const renderChain = (index) => {
+    const item = chain[index];
+    const child = index + 1 < chain.length ? `<ul>${renderChain(index + 1)}</ul>` : "";
+    return `<li class="location-rel-node"><span>${escapeHtml(item.name)}</span>${child}</li>`;
+  };
+  return `<ul class="location-rel-tree location-path-tree">${renderChain(0)}</ul>`;
+}
+
+function locationTreeChoiceSet(blockedIds = new Set()) {
+  return (state.catalogs.locations || []).filter((item) => !blockedIds.has(item.id));
+}
+
+function renderLocationChoiceTree(selectedValue, { valueMode = "path", blockedIds = new Set(), emptyLabel = "Select…" } = {}) {
+  const renderNodes = (parentId) =>
+    locationChildren(parentId)
+      .filter((item) => !blockedIds.has(item.id))
+      .map((item) => {
+        const value = valueMode === "id" ? String(item.id) : locationKey(item);
+        const childHtml = renderNodes(item.id);
+        return `
+          <li class="location-rel-node">
+            <button type="button" class="location-picker-choice${String(selectedValue) === value ? " selected" : ""}" data-location-pick="${escapeHtml(value)}">${escapeHtml(item.name)}</button>
+            ${childHtml ? `<ul>${childHtml}</ul>` : ""}
+          </li>
+        `;
+      })
+      .join("");
+  const tree = renderNodes(null);
+  const extras = locationTreeChoiceSet(blockedIds).length
+    ? ""
+    : (state.meta.locations || [])
+        .map(
+          (name) =>
+            `<li class="location-rel-node"><button type="button" class="location-picker-choice${selectedValue === name ? " selected" : ""}" data-location-pick="${escapeHtml(name)}">${escapeHtml(locationDisplayName(name))}</button></li>`
+        )
+        .join("");
+  return `
+    <ul class="location-rel-tree">
+      <li class="location-rel-node">
+        <button type="button" class="location-picker-choice${!selectedValue ? " selected" : ""}" data-location-pick="">${escapeHtml(emptyLabel)}</button>
+      </li>
+      ${tree}${extras}
+    </ul>
+  `;
+}
+
+function locationPickerHost(select) {
+  return select.closest(".location-picker");
+}
+
+function ensureLocationPicker(select) {
+  let host = locationPickerHost(select);
+  if (host) return host;
+  host = document.createElement("div");
+  host.className = "location-picker";
+  select.classList.add("location-picker-value");
+  select.parentNode.insertBefore(host, select);
+  host.appendChild(select);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "location-picker-btn";
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+  const menu = document.createElement("div");
+  menu.className = "location-picker-menu";
+  menu.hidden = true;
+  host.appendChild(button);
+  host.appendChild(menu);
+  return host;
+}
+
+function locationPickerSelectedLabel(select) {
+  const parentMode = select.hasAttribute("data-location-parent");
+  if (!select.value) return parentMode ? "Top level" : "Select…";
+  if (parentMode) {
+    const item = locationByIdMap()[Number(select.value)];
+    return item ? renderLocationPathTree(locationKey(item)) : "Top level";
+  }
+  return renderLocationPathTree(select.value);
+}
+
+function syncLocationPicker(select) {
+  if (!select) return;
+  const host = ensureLocationPicker(select);
+  const button = host.querySelector(".location-picker-btn");
+  const menu = host.querySelector(".location-picker-menu");
+  const parentMode = select.hasAttribute("data-location-parent");
+  const blockedIds = new Set();
+  if (parentMode) {
+    const itemId = Number(select.dataset.locationParent);
+    blockedIds.add(itemId);
+    for (const id of locationDescendantIds(itemId)) blockedIds.add(id);
+  }
+  button.disabled = select.disabled;
+  button.innerHTML = `${locationPickerSelectedLabel(select)}<span aria-hidden="true">▾</span>`;
+  button.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
+  menu.innerHTML = renderLocationChoiceTree(select.value, {
+    valueMode: parentMode ? "id" : "path",
+    blockedIds,
+    emptyLabel: parentMode ? "Top level" : "Select…",
+  });
+  if (!menu.hidden) scheduleLocationRelationAlign(menu);
+}
+
+function closeLocationPickers(except = null) {
+  document.querySelectorAll(".location-picker").forEach((host) => {
+    if (host === except) return;
+    const menu = host.querySelector(".location-picker-menu");
+    const button = host.querySelector(".location-picker-btn");
+    if (menu) menu.hidden = true;
+    if (button) button.setAttribute("aria-expanded", "false");
+  });
+}
+
+function toggleLocationPicker(host) {
+  const menu = host.querySelector(".location-picker-menu");
+  const select = host.querySelector("select");
+  if (!menu || !select || select.disabled) return;
+  const open = menu.hidden;
+  closeLocationPickers(open ? host : null);
+  if (open) syncLocationPicker(select);
+  menu.hidden = !open;
+  host.querySelector(".location-picker-btn")?.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) scheduleLocationRelationAlign(menu);
+}
+
+function applyLocationPick(choice) {
+  const host = choice.closest(".location-picker");
+  const select = host && host.querySelector("select");
+  if (!select) return;
+  select.value = choice.dataset.locationPick || "";
+  closeLocationPickers();
+  syncLocationPicker(select);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 function fillLocationSelect(id, selected = "") {
   const select = document.getElementById(id);
   if (!select) return;
@@ -1169,6 +1383,7 @@ function fillLocationSelect(id, selected = "") {
   );
   select.innerHTML = options.join("");
   select.disabled = values.length === 0;
+  syncLocationPicker(select);
 }
 
 function fillSelect(id, values, selected = "") {
@@ -1321,6 +1536,7 @@ function setConfigView(view) {
   if (view === "updates") {
     renderUpdateChrome();
   }
+  scheduleLocationRelationAlign();
 }
 
 function integrationCatalog() {
@@ -1585,7 +1801,7 @@ function locationParentOptions(item) {
         .filter((entry) => !blocked.has(entry.id))
         .map(
           (entry) =>
-            `<option value="${entry.id}" ${current === entry.id ? "selected" : ""}>${escapeHtml(locationPathLabel(entry))}</option>`
+            `<option value="${entry.id}" ${current === entry.id ? "selected" : ""}>${escapeHtml(entry.name)}</option>`
         )
     )
     .join("");
@@ -1598,7 +1814,7 @@ function renderLocationTreeNodes(parentId, depth = 0) {
       const collapsed = state.collapsedConfigLocationTree.has(item.id);
       const adding = state.addingSublocationParentId === item.id;
       const childHtml = children.length
-        ? `<div class="location-tree-children" data-sort-list="locations" data-sort-parent="${item.id}"${collapsed ? " hidden" : ""}>${renderLocationTreeNodes(item.id, depth + 1)}</div>`
+        ? `<div class="location-tree-children location-rel-branch" data-sort-list="locations" data-sort-parent="${item.id}"${collapsed ? " hidden" : ""}>${renderLocationTreeNodes(item.id, depth + 1)}</div>`
         : "";
       const addForm = adding
         ? `<form class="catalog-form location-sub-form" data-sublocation-form="${item.id}">
@@ -1607,7 +1823,7 @@ function renderLocationTreeNodes(parentId, depth = 0) {
           </form>`
         : "";
       return `
-        <section class="location-tree-node${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${item.id}" style="--location-depth: ${depth}">
+        <section class="location-tree-node location-rel-node${collapsed ? " collapsed" : ""}" draggable="true" data-sort-item data-sort-id="${item.id}" style="--location-depth: ${depth}">
           <div class="catalog-item location-tree-row">
             <div class="location-tree-label">
               ${
@@ -1650,6 +1866,8 @@ function renderLocationTree() {
       }
     : null;
   list.innerHTML = renderLocationTreeNodes(null);
+  list.querySelectorAll("select[data-location-parent]").forEach((select) => syncLocationPicker(select));
+  scheduleLocationRelationAlign(list);
   if (state.addingSublocationParentId) {
     const input = list.querySelector(`[data-sublocation-form="${state.addingSublocationParentId}"] input[name="name"]`);
     if (input && draft) {
@@ -1818,7 +2036,7 @@ function renderConfigLocationGroup(locationRef, hostsByLoc, depth = 0) {
     : "";
   const canDrag = Boolean(item);
   return `
-    <section class="config-location-group${depth ? " nested" : ""}${locationCollapsed ? " collapsed" : ""}" style="--location-depth: ${depth}"${canDrag ? ` draggable="true" data-sort-item data-sort-id="${escapeHtml(locationName)}"` : ""} data-sort-location="${escapeHtml(locationName)}">
+    <section class="config-location-group location-rel-node${depth ? " nested" : ""}${locationCollapsed ? " collapsed" : ""}" style="--location-depth: ${depth}"${canDrag ? ` draggable="true" data-sort-item data-sort-id="${escapeHtml(locationName)}"` : ""} data-sort-location="${escapeHtml(locationName)}">
       <h4>
         <button type="button" class="catalog-collapse" data-collapse-location="${escapeHtml(locationName)}" aria-expanded="${locationCollapsed ? "false" : "true"}" aria-label="${locationCollapsed ? "Expand" : "Collapse"} ${escapeHtml(displayName)}">${locationCollapsed ? "▸" : "▾"}</button>
         ${canDrag ? `<span class="drag-handle" aria-hidden="true">⋮⋮</span>` : ""}
@@ -1828,7 +2046,7 @@ function renderConfigLocationGroup(locationRef, hostsByLoc, depth = 0) {
         ${direct.length ? renderConfigLocationTypeBlocks(locationName, direct) : ""}
         ${
           childHtml
-            ? `<div class="config-location-children" data-sort-list="location-groups" data-sort-parent="${item.id}">${childHtml}</div>`
+            ? `<div class="config-location-children location-rel-branch" data-sort-list="location-groups" data-sort-parent="${item.id}">${childHtml}</div>`
             : ""
         }
       </div>
@@ -1847,7 +2065,7 @@ function renderConfigLocationTree() {
     .sort((a, b) => a.localeCompare(b))
     .map((name) => renderConfigLocationGroup(name, hostsByLoc, 0))
     .join("");
-  return `${roots}${extras}`;
+  return `<div class="location-rel-tree">${roots}${extras}</div>`;
 }
 
 function renderConfig() {
@@ -1860,6 +2078,7 @@ function renderConfig() {
   configDeviceList.dataset.sortList = "location-groups";
   configDeviceList.dataset.sortParent = "";
   configDeviceList.innerHTML = renderConfigLocationTree();
+  scheduleLocationRelationAlign(configDeviceList);
 }
 
 function discoverIdentityLine(host) {
@@ -1873,7 +2092,7 @@ function discoverIdentityLine(host) {
   if (host.source_node || host.source_id) {
     return `Node ${host.source_node || "—"} · ID ${host.source_id || "—"} · Name ${host.name || "—"}`;
   }
-  return `${host.ip_or_hostname} · ${host.location || "No location"} · ${host.device_type || "No device type"}`;
+  return `${host.ip_or_hostname} · ${locationDisplayName(host.location || "No location")} · ${host.device_type || "No device type"}`;
 }
 
 function discoverResultKey(host, index) {
@@ -1954,12 +2173,40 @@ function renderDiscoverResults() {
     : `<p class="muted">No new devices to list from the last fetch.</p>`;
 }
 
+function locationRelationText(node) {
+  return (
+    node.querySelector(":scope > h4") ||
+    node.querySelector(":scope > h2") ||
+    node.querySelector(":scope > .catalog-item .location-tree-label > span:last-child") ||
+    node.querySelector(":scope > label span") ||
+    node.querySelector(":scope > .location-picker-choice") ||
+    node.querySelector(":scope > span")
+  );
+}
+
+function alignLocationRelationLines(root = document) {
+  root.querySelectorAll(".location-rel-branch > .location-rel-node, .location-rel-tree ul > .location-rel-node, .topology-location-tree ul > .topology-location-node").forEach((node) => {
+    const text = locationRelationText(node);
+    if (!text) return;
+    const nodeRect = node.getBoundingClientRect();
+    const textRect = text.getBoundingClientRect();
+    if (!nodeRect.height || !textRect.height) return;
+    const elbow = Math.round(textRect.top + textRect.height / 2 - nodeRect.top + 0.5);
+    if (elbow > 0) node.style.setProperty("--location-rel-elbow", `${elbow}px`);
+  });
+}
+
+function scheduleLocationRelationAlign(root = document) {
+  window.requestAnimationFrame(() => alignLocationRelationLines(root));
+}
+
 function render() {
   renderDashboard();
   renderDevices();
   renderConfig();
   renderDiscoverResults();
   renderTopology();
+  scheduleLocationRelationAlign();
 }
 
 function latencyLabel(value) {
@@ -2102,7 +2349,7 @@ function renderTopologyExplode() {
     image.alt = node.name || "Device";
   }
   if (meta) {
-    meta.textContent = [topologyRoleLabel(node.role), node.ip, node.location, latencyLabel(node.latency_ms)]
+    meta.innerHTML = [topologyRoleLabel(node.role), node.ip, node.location ? renderLocationPathTree(node.location) : "", latencyLabel(node.latency_ms)]
       .filter(Boolean)
       .join(" · ");
   }
@@ -2118,6 +2365,7 @@ function renderTopologyExplode() {
     deps.innerHTML = rows.length ? rows.join("") : `<li class="muted">No dependencies.</li>`;
   }
   if (!dialog.open) dialog.showModal();
+  scheduleLocationRelationAlign(dialog);
 }
 
 function openTopologyExplode(nodeId) {
@@ -2127,9 +2375,15 @@ function openTopologyExplode(nodeId) {
 
 function renderTopologyCard(node) {
   const portLine = topologyPortLine(node);
+  const host = (state.hosts || []).find((item) => Number(item.id) === Number(node.host_id));
+  const iconSrc = (host && host.icon) || node.image || "";
+  const icon = iconSrc
+    ? `<img class="topology-node-icon" src="${escapeHtml(iconSrc)}" alt="" />`
+    : "";
   return `
     <article class="topology-node status-${escapeHtml(node.status || "unknown")}" data-node-id="${escapeHtml(node.id)}" data-parent-id="${escapeHtml(node.parent_id || "")}" data-port="${escapeHtml(node.port || "")}" role="button" tabindex="0" aria-label="${escapeHtml(node.name || "Device")}">
       ${portLine ? `<p class="topology-port">${escapeHtml(portLine)}</p>` : ""}
+      ${icon}
       <p class="topology-role">${escapeHtml(topologyRoleLabel(node.role))}</p>
       <h3>${escapeHtml(node.name || "Device")}</h3>
       <p class="muted">${escapeHtml(node.ip || "")}</p>
@@ -2138,12 +2392,23 @@ function renderTopologyCard(node) {
   `;
 }
 
-function topologyCardPoint(card, edge, offsetY = 0) {
+function topologyIsVertical() {
+  return state.topologyOrientation === "vertical";
+}
+
+function topologyCardPoint(card, edge, offset = 0) {
   const canvas = card.closest(".topology-canvas");
   if (!canvas) return null;
   const rect = card.getBoundingClientRect();
   const canvasRect = canvas.getBoundingClientRect();
-  const y = rect.top - canvasRect.top + rect.height / 2 + offsetY;
+  if (edge === "top" || edge === "bottom") {
+    const x = rect.left - canvasRect.left + rect.width / 2 + offset;
+    return {
+      x,
+      y: (edge === "top" ? rect.top : rect.bottom) - canvasRect.top,
+    };
+  }
+  const y = rect.top - canvasRect.top + rect.height / 2 + offset;
   if (edge === "left") {
     return { x: rect.left - canvasRect.left, y };
   }
@@ -2176,6 +2441,14 @@ function drawTopologyLines() {
     const siblings = (childrenByParent[node.parent_id] || []).slice().sort((a, b) => (a.port || 99) - (b.port || 99));
     const index = Math.max(0, siblings.findIndex((item) => item.id === node.id));
     const spread = siblings.length > 1 ? (index - (siblings.length - 1) / 2) * 10 : 0;
+    if (topologyIsVertical()) {
+      const start = topologyCardPoint(parent, "bottom", spread);
+      const end = topologyCardPoint(child, "top");
+      if (!start || !end) continue;
+      const midY = start.y + Math.max(36, (end.y - start.y) / 2);
+      parts.push(`<path class="topology-line" d="M ${start.x} ${start.y} C ${start.x} ${midY}, ${end.x} ${midY}, ${end.x} ${end.y}" />`);
+      continue;
+    }
     const start = topologyCardPoint(parent, "right", spread);
     const end = topologyCardPoint(child, "left");
     if (!start || !end) continue;
@@ -2208,6 +2481,18 @@ function selectedTopologyLocations() {
   return new Set([...state.topologyLocations].filter((location) => choices.includes(location)));
 }
 
+function topologyLocationBranchKeys(location) {
+  const keys = [canonicalLocationKey(location)];
+  const item = locationItemByKey(location);
+  if (!item) return keys;
+  const byId = locationByIdMap();
+  for (const id of locationDescendantIds(item.id)) {
+    const child = byId[id];
+    if (child) keys.push(locationKey(child));
+  }
+  return keys;
+}
+
 function topologyVisibleNodes(allNodes, selected) {
   const byId = Object.fromEntries(allNodes.map((node) => [node.id, node]));
   const visibleIds = new Set();
@@ -2225,6 +2510,107 @@ function topologyVisibleNodes(allNodes, selected) {
   return allNodes.filter((node) => visibleIds.has(node.id));
 }
 
+function topologyDeviceTypeName(node) {
+  if (node && node.device_type) return String(node.device_type).trim();
+  const host = (state.hosts || []).find((item) => Number(item.id) === Number(node && node.host_id));
+  if (host && host.device_type) return String(host.device_type).trim();
+  const roleMap = {
+    firewall: "Firewall",
+    switch: "Switch",
+    access_point: "Access Point",
+    server: "Server",
+    ups: "UPS",
+    isp: "ISP Circuit",
+  };
+  return roleMap[node && node.role] || "Other";
+}
+
+function topologyDeviceTypeChoices() {
+  const names = visibleDeviceTypes().map((item) => item.name).filter(Boolean);
+  const seen = new Set(names);
+  for (const node of (state.topology && state.topology.nodes) || []) {
+    const deviceType = topologyDeviceTypeName(node);
+    if (deviceType && !seen.has(deviceType)) {
+      seen.add(deviceType);
+      names.push(deviceType);
+    }
+  }
+  return names;
+}
+
+function selectedTopologyDeviceTypes() {
+  const choices = topologyDeviceTypeChoices();
+  if (!state.topologyDeviceTypes) return new Set(choices);
+  return new Set([...state.topologyDeviceTypes].filter((deviceType) => choices.includes(deviceType)));
+}
+
+function topologyVisibleDeviceNodes(nodes, selectedTypes) {
+  return nodes.filter((node) => selectedTypes.has(topologyDeviceTypeName(node)));
+}
+
+function renderTopologyDeviceFilter() {
+  const button = document.getElementById("topology-device-btn");
+  const menu = document.getElementById("topology-device-menu");
+  if (!button || !menu) return;
+  const choices = topologyDeviceTypeChoices();
+  const selected = selectedTopologyDeviceTypes();
+  button.setAttribute("aria-expanded", state.topologyDeviceMenuOpen ? "true" : "false");
+  button.classList.toggle("active", state.topologyDeviceMenuOpen || (choices.length > 0 && selected.size !== choices.length));
+  menu.hidden = !state.topologyDeviceMenuOpen;
+  if (!choices.length) {
+    menu.innerHTML = `<p class="muted">No device types yet.</p>`;
+    return;
+  }
+  menu.innerHTML = choices
+    .map(
+      (deviceType) => `
+        <label>
+          <input type="checkbox" data-topology-device-type="${escapeHtml(deviceType)}" ${selected.has(deviceType) ? "checked" : ""} />
+          <span>${escapeHtml(deviceType)}</span>
+        </label>
+      `
+    )
+    .join("");
+}
+
+function setTopologyDeviceMenuOpen(open) {
+  state.topologyDeviceMenuOpen = Boolean(open);
+  if (state.topologyDeviceMenuOpen) state.topologyLocationMenuOpen = false;
+  renderTopologyLocationFilter();
+  renderTopologyDeviceFilter();
+  window.requestAnimationFrame(drawTopologyLines);
+}
+
+function topologyLocationDisplayName(location) {
+  const item = locationItemByKey(location);
+  return item ? item.name : location;
+}
+
+function renderTopologyLocationCheckbox(location, selected) {
+  return `
+    <label>
+      <input type="checkbox" data-topology-location="${escapeHtml(location)}" ${selected.has(location) ? "checked" : ""} />
+      <span>${escapeHtml(topologyLocationDisplayName(location))}</span>
+    </label>
+  `;
+}
+
+function renderTopologyLocationTreeNodes(parentId, selected, choiceSet) {
+  return locationChildren(parentId)
+    .filter((item) => choiceSet.has(locationKey(item)))
+    .map((item) => {
+      const key = locationKey(item);
+      const childHtml = renderTopologyLocationTreeNodes(item.id, selected, choiceSet);
+      return `
+        <li class="topology-location-node">
+          ${renderTopologyLocationCheckbox(key, selected)}
+          ${childHtml ? `<ul>${childHtml}</ul>` : ""}
+        </li>
+      `;
+    })
+    .join("");
+}
+
 function renderTopologyLocationFilter() {
   const button = document.getElementById("topology-location-btn");
   const menu = document.getElementById("topology-location-menu");
@@ -2238,34 +2624,66 @@ function renderTopologyLocationFilter() {
     menu.innerHTML = `<p class="muted">No locations yet.</p>`;
     return;
   }
-  menu.innerHTML = choices
-    .map((location) => {
-      const item = locationItemByKey(location);
-      const depth = item ? locationDepth(item) : 0;
-      const label = item ? locationKey(item) : location;
-      return `
-        <label style="padding-left: ${depth * 14}px">
-          <input type="checkbox" data-topology-location="${escapeHtml(location)}" ${selected.has(location) ? "checked" : ""} />
-          <span>${escapeHtml(label)}</span>
-        </label>
-      `;
-    })
+  const choiceSet = new Set(choices);
+  const catalogKeys = new Set((state.catalogs.locations || []).map((item) => locationKey(item)));
+  const extras = choices.filter((location) => !catalogKeys.has(location));
+  const tree = renderTopologyLocationTreeNodes(null, selected, choiceSet);
+  const extraHtml = extras
+    .map(
+      (location) => `
+        <li class="topology-location-node">
+          ${renderTopologyLocationCheckbox(location, selected)}
+        </li>
+      `
+    )
     .join("");
+  menu.innerHTML = `<ul class="topology-location-tree">${tree}${extraHtml}</ul>`;
+  if (!menu.hidden) scheduleLocationRelationAlign(menu);
 }
 
 function setTopologyLocationMenuOpen(open) {
   state.topologyLocationMenuOpen = Boolean(open);
+  if (state.topologyLocationMenuOpen) state.topologyDeviceMenuOpen = false;
   renderTopologyLocationFilter();
+  renderTopologyDeviceFilter();
+  window.requestAnimationFrame(drawTopologyLines);
+}
+
+function syncTopologyOrientationControls() {
+  const button = document.getElementById("topology-orientation-btn");
+  const intro = document.getElementById("topology-intro");
+  const vertical = topologyIsVertical();
+  if (button) {
+    button.textContent = vertical ? "Horizontal" : "Vertical";
+    button.setAttribute("aria-pressed", vertical ? "true" : "false");
+    button.setAttribute(
+      "aria-label",
+      vertical ? "Show the network map horizontally" : "Show the network map vertically"
+    );
+  }
+  if (intro) {
+    intro.textContent = vertical
+      ? "Network map from top to bottom: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency."
+      : "Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.";
+  }
+}
+
+function setTopologyOrientation(orientation) {
+  state.topologyOrientation = orientation === "vertical" ? "vertical" : "horizontal";
+  renderTopology();
 }
 
 function renderTopology() {
   const map = document.getElementById("topology-map");
   const status = document.getElementById("topology-status");
   if (!map) return;
+  syncTopologyOrientationControls();
   renderTopologyLocationFilter();
+  renderTopologyDeviceFilter();
   const topology = state.topology || { nodes: [], error: "" };
   const selected = selectedTopologyLocations();
-  const nodes = topologyVisibleNodes(topology.nodes || [], selected);
+  const selectedTypes = selectedTopologyDeviceTypes();
+  const nodes = topologyVisibleDeviceNodes(topologyVisibleNodes(topology.nodes || [], selected), selectedTypes);
   if (status) {
     status.hidden = !topology.error;
     status.textContent = topology.error || "";
@@ -2276,7 +2694,7 @@ function renderTopology() {
     return;
   }
   if (!nodes.length) {
-    map.innerHTML = `<p class="muted">No devices in the selected locations.</p>`;
+    map.innerHTML = `<p class="muted">No devices match the selected locations and device types.</p>`;
     if (state.topologyExplodedId) renderTopologyExplode();
     return;
   }
@@ -2291,7 +2709,7 @@ function renderTopology() {
     layer.sort((a, b) => (a.port || 0) - (b.port || 0) || String(a.name || "").localeCompare(String(b.name || "")));
   }
   map.innerHTML = `
-    <div class="topology-canvas">
+    <div class="topology-canvas${topologyIsVertical() ? " vertical" : ""}">
       <svg class="topology-lines" aria-hidden="true"></svg>
       ${layers
         .map((layer) => `<div class="topology-layer">${layer.map((node) => renderTopologyCard(node)).join("")}</div>`)
@@ -2299,6 +2717,7 @@ function renderTopology() {
     </div>
   `;
   window.requestAnimationFrame(drawTopologyLines);
+  scheduleLocationRelationAlign();
   if (state.topologyExplodedId) renderTopologyExplode();
 }
 
@@ -2438,12 +2857,37 @@ function readConfigForm() {
   };
 }
 
+let iconPollInFlight = null;
+
 async function pollUnifiIcons() {
-  try {
-    await api("/api/icons/poll", { method: "POST" });
-  } catch (_error) {
-    // Keep cached UniFi icons if the controller is unavailable.
-  }
+  if (iconPollInFlight) return iconPollInFlight;
+  iconPollInFlight = api("/api/icons/poll", { method: "POST" })
+    .catch(() => ({ status: "ok", changed: false }))
+    .finally(() => {
+      iconPollInFlight = null;
+    });
+  return iconPollInFlight;
+}
+
+function hostIconSignature(hosts) {
+  return (hosts || [])
+    .map((host) => `${host.id}:${host.icon || ""}`)
+    .sort()
+    .join("|");
+}
+
+function startBackgroundIconPoll() {
+  const before = hostIconSignature(state.hosts);
+  pollUnifiIcons()
+    .then(async (result) => {
+      if (document.body.classList.contains("logged-out")) return null;
+      const hosts = await api("/api/hosts");
+      if ((result && result.changed) || hostIconSignature(hosts) !== before) {
+        return refresh();
+      }
+      return null;
+    })
+    .catch(() => {});
 }
 
 async function refresh() {
@@ -2582,10 +3026,39 @@ document.querySelectorAll(".menu-btn[data-view]").forEach((button) => {
 });
 const topologyLocationBtn = document.getElementById("topology-location-btn");
 const topologyLocationMenu = document.getElementById("topology-location-menu");
+const topologyDeviceBtn = document.getElementById("topology-device-btn");
+const topologyDeviceMenu = document.getElementById("topology-device-menu");
+const topologyOrientationBtn = document.getElementById("topology-orientation-btn");
 if (topologyLocationBtn) {
   topologyLocationBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     setTopologyLocationMenuOpen(!state.topologyLocationMenuOpen);
+  });
+}
+if (topologyDeviceBtn) {
+  topologyDeviceBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setTopologyDeviceMenuOpen(!state.topologyDeviceMenuOpen);
+  });
+}
+if (topologyOrientationBtn) {
+  topologyOrientationBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setTopologyOrientation(topologyIsVertical() ? "horizontal" : "vertical");
+  });
+}
+if (topologyDeviceMenu) {
+  topologyDeviceMenu.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+  topologyDeviceMenu.addEventListener("change", (event) => {
+    const input = event.target.closest("input[data-topology-device-type]");
+    if (!input) return;
+    const selected = selectedTopologyDeviceTypes();
+    if (input.checked) selected.add(input.dataset.topologyDeviceType);
+    else selected.delete(input.dataset.topologyDeviceType);
+    state.topologyDeviceTypes = selected;
+    renderTopology();
   });
 }
 if (topologyLocationMenu) {
@@ -2596,17 +3069,39 @@ if (topologyLocationMenu) {
     const input = event.target.closest("input[data-topology-location]");
     if (!input) return;
     const selected = selectedTopologyLocations();
-    if (input.checked) selected.add(input.dataset.topologyLocation);
-    else selected.delete(input.dataset.topologyLocation);
+    const branch = topologyLocationBranchKeys(input.dataset.topologyLocation);
+    if (input.checked) {
+      for (const location of branch) selected.add(location);
+    } else {
+      for (const location of branch) selected.delete(location);
+    }
     state.topologyLocations = selected;
     renderTopology();
   });
 }
-document.addEventListener("click", () => {
+document.addEventListener("click", (event) => {
+  const pickerBtn = event.target.closest(".location-picker-btn");
+  if (pickerBtn) {
+    event.stopPropagation();
+    toggleLocationPicker(pickerBtn.closest(".location-picker"));
+    return;
+  }
+  const choice = event.target.closest("[data-location-pick]");
+  if (choice) {
+    event.stopPropagation();
+    applyLocationPick(choice);
+    return;
+  }
+  closeLocationPickers();
   if (state.topologyLocationMenuOpen) setTopologyLocationMenuOpen(false);
+  if (state.topologyDeviceMenuOpen) setTopologyDeviceMenuOpen(false);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && state.topologyLocationMenuOpen) setTopologyLocationMenuOpen(false);
+  if (event.key === "Escape") {
+    closeLocationPickers();
+    if (state.topologyLocationMenuOpen) setTopologyLocationMenuOpen(false);
+    if (state.topologyDeviceMenuOpen) setTopologyDeviceMenuOpen(false);
+  }
 });
 const topologyMap = document.getElementById("topology-map");
 if (topologyMap) {
@@ -3956,5 +4451,10 @@ setView("dashboard");
 window.addEventListener("resize", () => {
   syncStickyOffset();
   drawTopologyLines();
+  scheduleLocationRelationAlign();
+});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || document.body.classList.contains("logged-out")) return;
+  startBackgroundIconPoll();
 });
 boot();

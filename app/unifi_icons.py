@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -23,6 +24,7 @@ NETWORK_TTL_SECONDS = 60
 ICON_SIZE = "129x129"
 MAX_ICON_BYTES = 500_000
 ALLOWED_ICON_PREFIX = "https://static.ui.com/fingerprint/"
+ALLOWED_AI_ICON_PREFIX = "https://image.icon-gen.svc.ui.com/image/"
 
 _lock = threading.Lock()
 _catalog_cache: dict[str, Any] = {"loaded_at": 0.0, "index": {}}
@@ -44,10 +46,6 @@ def node_icon_file(icon_key: str) -> Path | None:
 
 
 def attach_host_icons(hosts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    try:
-        _sync_icons(hosts)
-    except Exception:
-        pass
     for host in hosts:
         host_id = int(host["id"])
         path = icon_file(host_id)
@@ -59,27 +57,20 @@ def attach_host_icons(hosts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return hosts
 
 
-def poll_icons(*, force: bool = False) -> None:
+def poll_icons(*, force: bool = False) -> bool:
     if force:
         with _lock:
             _network_cache["loaded_at"] = 0.0
     try:
-        _sync_icons(db.list_hosts(), force=force)
+        return _sync_icons(db.list_hosts())
     except Exception:
-        pass
+        return False
 
 
 def attach_topology_icons(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     try:
         hosts = attach_host_icons(db.list_hosts())
         hosts_by_id = {int(host["id"]): host for host in hosts}
-        devices, clients = _unifi_network()
-        catalog = _catalog_index()
-        devices_by_ip = {_norm_ip(item.get("lan_ip") or item.get("ip")): item for item in devices}
-        devices_by_mac = {_norm_mac(item.get("mac")): item for item in devices if _norm_mac(item.get("mac"))}
-        clients_by_ip = {_norm_ip(item.get("ip") or item.get("last_ip")): item for item in clients}
-        clients_by_mac = {_norm_mac(item.get("mac")): item for item in clients if _norm_mac(item.get("mac"))}
-        ICON_DIR.mkdir(parents=True, exist_ok=True)
         for node in nodes:
             host_id = node.get("host_id")
             host = hosts_by_id.get(int(host_id)) if host_id not in (None, "") else None
@@ -88,36 +79,23 @@ def attach_topology_icons(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             cache_key = _node_cache_key(node)
             path = node_icon_file(cache_key) if cache_key else None
-            if path is None:
+            if path is None or not path.is_file():
                 continue
-            ip = _norm_ip(node.get("ip"))
-            mac = _norm_mac(node.get("mac"))
-            source = _icon_source(
-                {"model": node.get("model"), "name": node.get("name")},
-                devices_by_ip.get(ip) or devices_by_mac.get(mac),
-                clients_by_ip.get(ip) or clients_by_mac.get(mac),
-                catalog,
-            )
-            if source is None:
-                continue
-            key, url = source
             meta = path.with_suffix(".key")
-            if not (path.is_file() and meta.is_file() and meta.read_text(encoding="utf-8") == key):
-                if not _download_icon(url, path):
-                    continue
-                meta.write_text(key, encoding="utf-8")
-            node["image"] = f"/api/unifi-icons/{cache_key}?v={key}-{int(path.stat().st_mtime)}"
+            key = meta.read_text(encoding="utf-8").strip() if meta.is_file() else "cached"
+            node["image"] = f"/api/unifi-icons/{cache_key}?v={key}-{_file_token(path)}"
     except Exception:
         pass
     return nodes
 
 
-def _sync_icons(hosts: list[dict[str, Any]], *, force: bool = False) -> None:
+def _sync_icons(hosts: list[dict[str, Any]]) -> bool:
     ICON_DIR.mkdir(parents=True, exist_ok=True)
     devices, clients = _unifi_network()
     catalog = _catalog_index()
     devices_by_ip = {_norm_ip(item.get("lan_ip") or item.get("ip")): item for item in devices}
     clients_by_ip = {_norm_ip(item.get("ip") or item.get("last_ip")): item for item in clients}
+    changed = False
     for host in hosts:
         host_id = int(host["id"])
         ip = _norm_ip(host.get("ip_or_hostname"))
@@ -127,16 +105,18 @@ def _sync_icons(hosts: list[dict[str, Any]], *, force: bool = False) -> None:
             clients_by_ip.get(ip),
             catalog,
         )
+        path = icon_file(host_id)
         if source is None:
             continue
         key, url = source
-        path = icon_file(host_id)
-        if not force and host.get("icon_key") == key and path.is_file():
+        stored = _store_icon(url, path)
+        if stored is None:
             continue
-        if not _download_icon(url, path):
-            continue
-        db.set_host_icon(host_id, key)
-        host["icon_key"] = key
+        if stored or str(host.get("icon_key") or "") != key:
+            db.set_host_icon(host_id, key)
+            host["icon_key"] = key
+            changed = True
+    return changed
 
 
 def _icon_source(
@@ -149,6 +129,8 @@ def _icon_source(
         custom = str(client.get("icon_filename") or "").strip()
         if custom:
             return f"ui:{custom}", f"{ALLOWED_ICON_PREFIX}ui/icons/{custom}_{ICON_SIZE}.png"
+        if isinstance(client.get("ai_icon"), dict):
+            return _ai_icon_source(client)
         dev_id = client.get("dev_id_override") or client.get("dev_id")
         if dev_id not in (None, ""):
             engine = client.get("fingerprint_engine")
@@ -277,21 +259,68 @@ def _unifi_network() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     return devices, clients
 
 
-def _download_icon(url: str, path: Path) -> bool:
-    if not url.startswith(ALLOWED_ICON_PREFIX):
-        return False
-    request = urllib.request.Request(url, headers={"Accept": "image/png", "User-Agent": "homelab-monitor"})
-    try:
-        with urlopen(request, timeout=12, context=ssl_context_for_url(url)) as response:
-            raw = read_limited(response, MAX_ICON_BYTES)
-    except Exception:
-        return False
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+def _store_icon(url: str, path: Path) -> bool | None:
+    raw = _fetch_icon(url)
+    if raw is None:
+        return None
+    if path.is_file() and path.read_bytes() == raw:
         return False
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(raw)
     tmp.replace(path)
     return True
+
+
+def _ai_icon_source(client: dict[str, Any]) -> tuple[str, str] | None:
+    payload = client.get("ai_icon")
+    if not isinstance(payload, dict):
+        return None
+    icon_id = str(payload.get("icon_id") or "").strip()
+    assets = payload.get("assets") if isinstance(payload.get("assets"), list) else []
+    url = ""
+    best_width = -1
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        try:
+            width = int(asset.get("width") or 0)
+        except (TypeError, ValueError):
+            width = 0
+        candidate = str(asset.get("url") or "").strip()
+        if not candidate or not _allowed_icon_url(candidate):
+            continue
+        if width == 129:
+            url = candidate
+            break
+        if width > best_width:
+            best_width = width
+            url = candidate
+    if not icon_id or not _allowed_icon_url(url):
+        return None
+    revision = ""
+    marker = "_rev_"
+    if marker in url:
+        revision = url.split(marker, 1)[1].split("_", 1)[0]
+    key = f"ai:{icon_id}" if not revision else f"ai:{icon_id}:{revision}"
+    return key, url
+
+
+def _allowed_icon_url(url: str) -> bool:
+    return url.startswith(ALLOWED_ICON_PREFIX) or url.startswith(ALLOWED_AI_ICON_PREFIX)
+
+
+def _fetch_icon(url: str) -> bytes | None:
+    if not _allowed_icon_url(url):
+        return None
+    request = urllib.request.Request(url, headers={"Accept": "image/png", "User-Agent": "homelab-monitor"})
+    try:
+        with urlopen(request, timeout=12, context=ssl_context_for_url(url)) as response:
+            raw = read_limited(response, MAX_ICON_BYTES)
+    except Exception:
+        return None
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    return raw
 
 
 def _sysid_hex(value: Any) -> str:
@@ -326,5 +355,8 @@ def _node_cache_key(node: dict[str, Any]) -> str:
 
 
 def _host_icon_url(host_id: int, key: str, path: Path) -> str:
-    stamp = int(path.stat().st_mtime)
-    return f"/api/hosts/{int(host_id)}/icon?v={key}-{stamp}"
+    return f"/api/hosts/{int(host_id)}/icon?v={key}-{_file_token(path)}"
+
+
+def _file_token(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]

@@ -96,16 +96,17 @@
           <p>Dashboard is the home screen. The installed version appears under Homelab Monitor. The header, Uptime summary, and layout controls stay frozen at the top while the device list scrolls.</p>
           <p>If a newer GitHub release is available, a white message at the bottom of the Dashboard says an update is available.</p>
           <p><strong>Uptime</strong> sits between Homelab Monitor and the menu. The next line shows the device count in white, the up count in green, warnings in green when the count is zero or yellow and bold when it is not zero, and down in green when the count is zero or red and bold when it is not zero.</p>
+          <p>Each top-level location is shown as one boxed section that contains every nested location and device under it.</p>
           <p>Choose a layout:</p>
           <ul>
             <li><strong>Cards</strong> shows location cards.</li>
-            <li><strong>Wall</strong> shows large status tiles grouped by top-level location. Each tile shows the full location path.</li>
+            <li><strong>Wall</strong> shows large status tiles grouped by top-level location. Each tile shows the full location path, with a bullet between each parent and child.</li>
             <li><strong>List</strong> shows a summary strip and one compact line per device, with the device name, percent uptime, uptime bar, and last checked time.</li>
             <li><strong>Split</strong> shows location cards beside the selected location.</li>
           </ul>
           <p>Choose a view:</p>
           <ul>
-            <li><strong>Collapsed</strong> shows location health.</li>
+            <li><strong>Collapsed</strong> shows location health. On Cards and Wall, each box hides its devices and shows only that location summary.</li>
             <li><strong>Detail</strong> shows one line per device.</li>
             <li><strong>Expanded</strong> shows every connection method.</li>
           </ul>
@@ -118,10 +119,11 @@
         <section id="topology">
           <h2>Topology</h2>
           <p>The top menu has <strong>Dashboard</strong>, <strong>Topology</strong>, <strong>Devices</strong>, and <strong>Config</strong>. Dashboard returns to the home screen. Topology shows the network map.</p>
-          <p>The map runs left to right, starting at the firewall, then switches, then access points. Servers from inventory are included. Workstations, printers, phones, and other end-user devices are left off.</p>
-          <p>Each device is a square. The square shows the connection first, such as <strong>P1 1G</strong>, then the role, the device name, the IP address, and the latency. Lines connect each square to the device it depends on.</p>
-          <p>Press <strong>Location</strong> under the Topology description to choose which locations to show. You can select any combination of locations. If a parent location is turned off, devices on downstream connections in a selected location stay visible, along with the path that connects them.</p>
-          <p>A warning device blinks a yellow halo. A down device blinks a red halo. Click a square to open the UniFi icon for that device and a list of dependencies, colored by status. Those icons are polled again each time the page is reloaded. The upstream connection appears on the same line as the device name, above the details on the right.</p>
+          <p>The map starts at the firewall, then switches, then access points. Servers from inventory are included. Workstations, printers, phones, and other end-user devices are left off. The map starts left to right. Press <strong>Vertical</strong> on the right of the Location row to stack the map from top to bottom. When the map is vertical, that button says <strong>Horizontal</strong>.</p>
+          <p>Each device is a square. The square shows the connection first, such as <strong>P1 1G</strong>, then the UniFi icon, the role, the device name, the IP address, and the latency. Lines connect each square to the device it depends on.</p>
+          <p>Press <strong>Location</strong> under the Topology description, on the left of the same row as the orientation button, to choose which locations to show. The location list opens beside the network map, and the map moves to the side. Each checkbox shows the location name. A 90-degree line connects each parent location to its sublocations. You can select any combination of locations. Turning off a location also turns off every sublocation under it. You can then turn individual sublocations back on. If a parent location is turned off, devices on downstream connections in a selected location stay visible, along with the path that connects them.</p>
+          <p>Press <strong>Devices</strong> next to <strong>Location</strong> to open a dropdown of every device type. Check or uncheck a type to choose what the network map shows. Only the selected device types stay on the map.</p>
+          <p>A warning device blinks a yellow halo. A down device blinks a red halo. Click a square to open the UniFi icon for that device and a list of dependencies, colored by status. When the page loads, those icons are polled in the background. An image is replaced only when it does not match the one already stored. The upstream connection appears on the same line as the device name, above the details on the right.</p>
           <p>Save a UniFi API key or local login under Config → Integrations so Topology can read switch ports and uplinks.</p>
         </section>
 
@@ -146,7 +148,7 @@
           <h2>Locations</h2>
           <p>Add a location such as a site, rack, or room. Locations become the group headers on Dashboard, Devices, and Config Devices.</p>
           <p>Locations are an expanding tree. Add a site such as Casa, then use <strong>Add sublocation</strong> for nested places such as Casa Office, then Rack 1. You can nest as many layers as you need. Use the arrow to expand or collapse a branch, and use the move list to place a location under another one.</p>
-          <p>A sublocation name can be reused under a different parent. For example, Casa / Rack 1 and Sta51 / Rack 1 can both exist. Names still need to be unique among locations that share the same parent. Device lists, dropdowns, and Dashboard groups use the full location path so those repeated names stay distinct.</p>
+          <p>A sublocation name can be reused under a different parent. For example, Casa / Rack 1 and Sta51 / Rack 1 can both exist. Names still need to be unique among locations that share the same parent. Device lists, dropdowns, and Dashboard groups use the full location path so those repeated names stay distinct. Dashboard location paths use a bullet between each parent and child, such as Casa • Casa Office • Rack 1.</p>
           <p>If you delete a location that is still in use, a popup asks you to reassign those devices to another saved location first. If you delete a location that has sublocations, those sublocations move up one level.</p>
         </section>
 
@@ -163,7 +165,7 @@
           <p>Use Config Devices to add, edit, and delete machines. Press <strong>+ Add device</strong> to show the add form. Location and device type must already exist in Config. Model and tags can be typed freely. Tags are comma separated.</p>
           <p>Each device can have one or more connection methods: SSH, HTTPS, HTTP, Proxmox, RDP, VNC, SMB, Ping, or Other. Each method has a target and a polling time in seconds. Hover the polling field to see that unit.</p>
           <p>Saved devices are grouped by location, then by device type. The top-level location is shown first, and each sublocation is nested and indented under its parent. Use the arrow on a location or device type header to collapse or expand that group. Collapsing a location hides every device under that location and its sublocations. Collapsed headers still show the item count. A device whose type is still Discovered is shown in red until that type is changed.</p>
-          <p>When UniFi is connected, Config Devices shows the UniFi icon for each matched device or client. Those icons are polled again each time the page is reloaded.</p>
+          <p>When UniFi is connected, Config Devices shows the UniFi icon for each matched device or client. When the page loads, those icons are polled in the background. An image is replaced only when it does not match the one already stored.</p>
           <p>Changing a host address or connection methods clears the previous check result.</p>
         </section>
 

@@ -40,6 +40,15 @@ ROLE_ORDER = {
     "ups": 5,
     "other": 6,
 }
+ROLE_DEVICE_TYPES = {
+    "firewall": "Firewall",
+    "switch": "Switch",
+    "access_point": "Access Point",
+    "server": "Server",
+    "ups": "UPS",
+    "isp": "ISP Circuit",
+    "other": "Other",
+}
 
 
 def build_topology() -> dict[str, Any]:
@@ -158,6 +167,7 @@ def _node_from_unifi_device(
         "latency_ms": None,
         "status": "unknown",
         "location": "",
+        "device_type": ROLE_DEVICE_TYPES.get(role, "Other"),
         "parent_id": f"mac:{parent_mac}" if parent_mac else None,
         "parent_name": str(uplink.get("uplink_device_name") or ""),
         "port": _port_number(uplink.get("uplink_remote_port")),
@@ -193,6 +203,7 @@ def _node_from_host(host: dict[str, Any]) -> dict[str, Any]:
         "latency_ms": host.get("last_latency_ms"),
         "status": host.get("last_status") or "unknown",
         "location": str(host.get("location") or ""),
+        "device_type": str(host.get("device_type") or ROLE_DEVICE_TYPES.get(_host_role(host), "Other")),
         "parent_id": None,
         "parent_name": "",
         "port": None,
@@ -210,6 +221,8 @@ def _apply_host(node: dict[str, Any], host: dict[str, Any]) -> None:
     node["latency_ms"] = host.get("last_latency_ms")
     node["status"] = host.get("last_status") or node.get("status") or "unknown"
     node["location"] = str(host.get("location") or node.get("location") or "")
+    if host.get("device_type"):
+        node["device_type"] = str(host.get("device_type"))
     if host.get("name"):
         node["inventory_name"] = host["name"]
     if not node.get("image") or node["image"].endswith("server.svg") or node["image"].endswith("nas.svg"):

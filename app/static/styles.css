@@ -392,6 +392,10 @@ body.dashboard-split-screen .topology-canvas {
   gap: 72px;
 }
 
+body.dashboard-split-screen .topology-canvas.vertical {
+  gap: 56px;
+}
+
 body.dashboard-split-screen .auth-screen,
 body.dashboard-split-screen #view-devices,
 body.dashboard-split-screen #view-config {
@@ -532,17 +536,27 @@ body.dashboard-split-screen #view-config {
   font-size: 16px;
 }
 
+.dashboard-location-section,
 .wall-location-group {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elev);
 }
 
+.dashboard-location-section h2,
 .wall-location-group h2 {
   margin: 0;
   color: var(--text);
   font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.2;
+}
+
+.dashboard-location-section.has-problem {
+  border-color: var(--danger);
 }
 
 .wall-tile h3 {
@@ -570,6 +584,10 @@ body.dashboard-split-screen #view-config {
 
 .wall-tile {
   min-height: 160px;
+}
+
+.layout-wall.mode-collapsed .wall-tile {
+  min-height: 0;
 }
 
 .wall-device.up {
@@ -919,10 +937,31 @@ body.dashboard-split-screen #view-config {
   line-height: 1.2;
 }
 
-.config-location-group.nested {
-  margin: 8px 0 4px calc((var(--location-depth, 1) - 1) * 18px);
-  padding-left: 10px;
-  border-left: 2px solid var(--line);
+.config-location-group.nested,
+.config-location-group.location-rel-node {
+  margin: 8px 0 4px;
+}
+
+.config-location-group.location-rel-node {
+  --location-rel-elbow: 13px;
+}
+
+#config-device-list .config-location-children.location-rel-branch {
+  margin-left: -20px;
+  padding-left: 14px;
+}
+
+#config-device-list .config-location-children.location-rel-branch > .location-rel-node {
+  padding-left: 0;
+}
+
+#config-device-list .config-location-children.location-rel-branch > .location-rel-node::before {
+  left: -14px;
+  width: 14px;
+}
+
+#config-device-list .config-location-children.location-rel-branch > .location-rel-node:not(:last-child)::after {
+  left: -14px;
 }
 
 .config-location-children {
@@ -1268,7 +1307,14 @@ body.dashboard-split-screen #view-config {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-left: calc(var(--location-depth, 0) * 32px);
+}
+
+.location-tree-node.location-rel-node {
+  --location-rel-elbow: 20px;
+}
+
+.location-tree-children.location-rel-branch {
+  margin-top: 2px;
 }
 
 .location-tree .catalog-item .drag-handle,
@@ -1425,21 +1471,45 @@ body.view-topology #view-topology .topology-toolbar {
   margin-top: 4px;
 }
 
-.topology-location-filter {
-  position: relative;
-  z-index: 7;
-  display: inline-block;
+.topology-toolbar-copy {
+  width: 100%;
+}
+
+.topology-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
   margin-top: 10px;
 }
 
-.topology-location-menu {
+.topology-filter-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topology-location-filter,
+.topology-device-filter {
+  display: grid;
+  justify-items: start;
+}
+
+.topology-device-filter {
+  position: relative;
+}
+
+.topology-device-menu {
   position: absolute;
+  z-index: 24;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 8;
   display: grid;
   gap: 8px;
   min-width: 220px;
+  max-height: min(50vh, 360px);
+  overflow: auto;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1447,10 +1517,193 @@ body.view-topology #view-topology .topology-toolbar {
   box-shadow: var(--shadow);
 }
 
+.topology-device-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.topology-device-menu input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#topology-orientation-btn {
+  margin-left: auto;
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.topology-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.topology-location-menu {
+  display: block;
+  flex: 0 0 280px;
+  width: 280px;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow);
+}
+
+.location-rel-tree,
+.location-rel-tree ul,
+.topology-location-tree,
+.topology-location-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.location-rel-tree ul,
+.location-rel-branch,
+.topology-location-tree ul {
+  margin: 0 0 0 10px;
+  padding: 0 0 0 16px;
+}
+
+.location-rel-tree > .location-rel-node + .location-rel-node,
+.topology-location-tree > li + li {
+  margin-top: 8px;
+}
+
+.location-rel-node,
+.topology-location-node {
+  position: relative;
+}
+
+.location-rel-tree ul > .location-rel-node,
+.location-rel-branch > .location-rel-node,
+.topology-location-tree ul > .topology-location-node {
+  padding: 2px 0 2px 10px;
+}
+
+.location-rel-tree ul > .location-rel-node::before,
+.location-rel-branch > .location-rel-node::before,
+.topology-location-tree ul > .topology-location-node::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 0;
+  width: 16px;
+  height: var(--location-rel-elbow, 14px);
+  border-left: 1px solid var(--muted);
+  border-bottom: 1px solid var(--muted);
+}
+
+.location-rel-tree ul > .location-rel-node:not(:last-child)::after,
+.location-rel-branch > .location-rel-node:not(:last-child)::after,
+.topology-location-tree ul > .topology-location-node:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: var(--location-rel-elbow, 14px);
+  bottom: 0;
+  border-left: 1px solid var(--muted);
+}
+
+.location-path-tree {
+  display: inline-grid;
+  justify-items: start;
+  font-size: 0.92em;
+}
+
+.location-path-tree .location-rel-node {
+  min-height: 18px;
+}
+
+.location-picker {
+  position: relative;
+  display: grid;
+  gap: 6px;
+}
+
+.location-picker-value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.location-picker-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.location-picker-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.location-picker-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: min(50vh, 320px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow);
+}
+
+.location-picker-choice {
+  display: block;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.location-picker-choice.selected {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.location-tree-row .location-picker {
+  width: 220px;
+  max-width: 220px;
+}
+
+.location-tree-row .location-picker-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
 .topology-location-menu label {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 22px;
   color: var(--text);
   cursor: pointer;
 }
@@ -1464,6 +1717,8 @@ body.view-topology #view-topology .topology-toolbar {
 
 .topology-map {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .topology-canvas {
@@ -1474,6 +1729,11 @@ body.view-topology #view-topology .topology-toolbar {
   min-height: 0;
   padding: 12px 10px 16px;
   overflow-x: auto;
+}
+
+.topology-canvas.vertical {
+  flex-direction: column;
+  gap: 96px;
 }
 
 .topology-lines {
@@ -1495,19 +1755,33 @@ body.view-topology #view-topology .topology-toolbar {
   min-width: 120px;
 }
 
+.topology-canvas.vertical .topology-layer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+  min-height: 128px;
+}
+
 .topology-node {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 2px;
   width: 120px;
-  height: 106px;
+  height: 128px;
   padding: 6px 5px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-card);
   text-align: center;
   cursor: pointer;
+}
+
+.topology-node-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
 }
 
 .topology-node:focus-visible {
@@ -1808,8 +2082,13 @@ body.view-devices .card {
   margin: 0 0 14px;
 }
 
-.device-location.nested {
-  margin: 8px 0 12px calc(var(--location-depth, 1) * 18px);
+.device-location.nested,
+.device-location.location-rel-node {
+  margin: 8px 0 12px;
+}
+
+.device-location.location-rel-node {
+  --location-rel-elbow: 22px;
 }
 
 .device-location.nested h2 {
@@ -2350,6 +2629,15 @@ dialog::backdrop {
 }
 
 @media (max-width: 720px) {
+  .topology-layout {
+    gap: 10px;
+  }
+
+  .topology-location-menu {
+    flex-basis: 220px;
+    width: 220px;
+  }
+
   body {
     padding: 14px;
   }
@@ -2419,6 +2707,12 @@ dialog::backdrop {
     width: 100%;
   }
 
+  #topology-orientation-btn,
+  #topology-location-btn,
+  #topology-device-btn {
+    width: auto;
+  }
+
   .dashboard-switch {
     width: 100%;
   }
@@ -2458,6 +2752,10 @@ dialog::backdrop {
     gap: 120px;
   }
 
+  .topology-canvas.vertical {
+    gap: 72px;
+  }
+
   .device-types-split,
   .form-grid,
   .method-row,
@@ -2478,8 +2776,10 @@ dialog::backdrop {
     width: 100%;
   }
 
-  .location-tree-row select {
+  .location-tree-row select,
+  .location-tree-row .location-picker {
     width: min(220px, 100%);
+    max-width: 100%;
   }
 
   .location-sub-form {
