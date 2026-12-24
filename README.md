@@ -2,36 +2,79 @@
 
 Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
 
+Version **1.2** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
+
+## Getting started
+
+Use this path after Homelab Monitor is installed and running. Install steps are in [Setup](#setup). End-user configuration follows the order below.
+
+### First: open the app and create the admin account
+
+1. From a browser on the same network, open `http://<container-ip>:8000`. On the machine that runs the app, you can also use [http://127.0.0.1:8000](http://127.0.0.1:8000).
+2. The first visit shows **Create the first account**. Choose a username and password. That first account is an **Admin**.
+3. Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.
+4. Sign in. The Dashboard shows **Version 1.2** under Homelab Monitor.
+
+`install.sh` does not create an application user, and the app has no default username or password.
+
+### Next: build the catalogs
+
+5. Open **Config → Locations**. Add each site first, such as Casa. Then add sublocations under that site, such as Casa Office, then Rack 1. Nested locations can go as many layers as you need.
+6. Open **Config → Device types**. Add a group on the left, such as Network devices or Computer devices, then add types on the right, such as Switch, Access point, Firewall, or Server, and choose the group.
+7. Drag catalog entries to set the order you want on Dashboard, Devices, and Config.
+
+Locations and device types must exist before you can save a device by hand. Discover can create missing device types when it imports.
+
+### Next: connect controllers, then add devices
+
+8. Open **Config → Integrations**. Press **+ Add integration**, choose the provider, save the API connection, and press **Test connection**. Save UniFi before you rely on Topology switch ports, uplinks, or device icons. Use **How to connect your API** for that provider’s official documentation.
+9. Add devices in one of these ways:
+   - **Config → Discover**: choose a location, a source, and the device types to import. Press **Fetch**, review the results, then **Add selected**.
+   - **Config → Devices**: press **+ Add device**, fill in name, address, location, device type, and connection methods, then save.
+10. If Discover imported a device as **Discovered**, edit it and choose the real device type. Those rows stay red until the type is changed.
+11. Give each device the connection methods you want checked, such as Ping, HTTPS, SSH, or Proxmox. Each method has its own polling time in seconds.
+
+### Next: confirm status, then keep the layout
+
+12. Open **Dashboard** and press **Check all**. Confirm that devices show up, warning, down, or unknown.
+13. Open **Topology** to see the network map from the firewall to switches, then access points and servers.
+14. Arrange Dashboard, Topology, Devices, and Config the way you want, then press **Save view**. You can save more than one named view for a screen and choose a default for the next login.
+15. Optional: open **Config → Users** to add another Admin or a View only account. Save each new recovery code.
+
+After that, use Dashboard and Topology for day-to-day status, Devices for inventory actions, and Config when you add locations, devices, integrations, or users.
+
 ## Release notes
 
 These notes are shown on **Config → Update** when a newer release is available. Keep each heading, and write `None.` under a heading when that category has no changes.
 
 ### New functionality
 
-- None.
+- Nest locations as many layers as needed, such as Casa → Casa Office → Rack 1, and reuse a sublocation name under a different parent.
+- Map the network on Topology from the firewall to switches, then access points and servers.
+- Filter Topology by location and device type, and switch the map between horizontal and vertical layout.
+- Show UniFi device icons on Config Devices and Topology when a UniFi integration is saved.
+- Save more than one named view for each screen, and choose which saved view is the default.
+- Rename every location, device type group, or device type in a list with **Edit**, then **Save**.
 
 ### Added user documentation
 
-- Document the 1.1 security fixes, TLS verification behavior, and the `HOMELAB_TLS_INSECURE` override.
+- Add a Getting started path with the first sign-in steps and the next configuration steps for locations, device types, integrations, devices, checks, and saved views.
+- Document Version 1.2 new functionality, GUI changes, and security updates.
+- Refresh Help and the README for nested locations, Topology, UniFi icons, named views, bulk rename, integrations, Discover, users, and updates.
+- Document TLS verification behavior and the `HOMELAB_TLS_VERIFY`, `HOMELAB_TLS_INSECURE`, and `HOMELAB_TRUST_PROXY` overrides.
 
 ### GUI changes
 
-- None.
+- Add a Topology screen with horizontal or vertical layout, location trees, device-type filters, status halos, and device details.
+- Show nested locations as collapsible trees on Config, Devices, Dashboard, and Topology.
+- Group Dashboard devices into boxed top-level location sections.
+- Show UniFi icons on Config Devices and Topology, and refresh them when the page loads.
+- Save more than one named view per screen, and choose which saved view is the default.
+- Rename every location, device type group, or device type in a list with **Edit**, then **Save**.
 
 ### Security updates
 
-- Upgrade FastAPI, Starlette, Uvicorn, and Pydantic to releases that clear known CVEs, including Starlette CVE-2026-48710.
-- Use the raw request path for login checks and reject malformed Host headers.
-- Require the current password before a signed-in password change.
-- Require Admin for inventory changes, discovery, integrations, checks, and saved API keys.
-- Rate-limit sign-in, first-account setup, and password recovery.
-- Verify TLS certificates for public controller and cloud APIs. Local private addresses still allow self-signed certificates unless `HOMELAB_TLS_VERIFY=1` is set.
-- Allow only `http://` and `https://` controller URLs.
-- Restrict the inventory database files to owner-only permissions.
-- Validate update tags and extract release archives with the safe tar filter.
-- Pass ping targets after `--` so a hostname cannot be treated as a ping option.
-- Disable the public API docs pages and add browser security headers.
-- Set the container root password over `chpasswd` instead of the Proxmox create command line.
+- Pin Starlette to 1.11.2.
 - Block cross-origin API writes, add a Content-Security-Policy, and ignore `X-Forwarded-Proto` unless `HOMELAB_TRUST_PROXY=1` is set.
 - Limit outbound controller and update responses, refuse HTTPS-to-HTTP redirects, and block cloud metadata addresses.
 - Rate-limit signed-in password changes.
@@ -71,7 +114,7 @@ Choose one install path:
 - **Helper script:** run `proxmox/homelab-monitor.sh` on the Proxmox VE host. It creates the LXC and installs Homelab Monitor in one pass.
 - **Your own container:** create the LXC yourself, then run `install.sh` inside that container.
 
-Both paths end at the same first-account screen in the browser.
+Both paths end at the same first-account screen in the browser. After that screen, continue with [Getting started](#getting-started).
 
 ### Install on Proxmox VE with the helper script
 
@@ -203,13 +246,13 @@ Homelab Monitor verifies TLS certificates for public HTTPS APIs. Private LAN add
 
 To publish a release:
 
-1. Change `VERSION` to the new version, for example `1.2`.
+1. Change `VERSION` to the new version, for example `1.3`.
 2. Update the **Release notes** section at the top of this README. Keep the headings **New functionality**, **Added user documentation**, **GUI changes**, and **Security updates**.
 3. Commit and push that change.
-4. Create a GitHub release whose tag matches the version, for example `v1.2`.
+4. Create a GitHub release whose tag matches the version, for example `v1.3`.
 
 ```bash
-gh release create v1.2 --title "v1.2" --notes "Homelab Monitor 1.2"
+gh release create v1.3 --title "v1.3" --notes "Homelab Monitor 1.3"
 ```
 
 On an installed container, apply a release with:
@@ -221,7 +264,6 @@ update
 The same update can be started from **Config → Update** when a newer release is available. That screen shows the release notes in a scrollable panel so an admin can decide whether to update. The **Update** button appears only when a newer release is available.
 
 ## Run
-
 
 ```bash
 source .venv/bin/activate

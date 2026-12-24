@@ -79,6 +79,11 @@ body.help-page {
   font-size: 1.15rem;
 }
 
+.help-content h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
 .help-content p,
 .help-content li {
   color: var(--text);
@@ -86,11 +91,13 @@ body.help-page {
 }
 
 .help-content p + p,
-.help-content ul {
+.help-content ul,
+.help-content ol {
   margin-top: 10px;
 }
 
-.help-content ul {
+.help-content ul,
+.help-content ol {
   padding-left: 1.2rem;
 }
 

@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Homelab Monitor User Guide</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261221-help-sticky" />
-    <link rel="stylesheet" href="/static/help.css?v=20261221-help-sticky" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261224-docs" />
+    <link rel="stylesheet" href="/static/help.css?v=20261224-docs" />
   </head>
   <body class="help-page">
     <header class="help-topbar">
       <div>
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
-        <p class="muted">User guide</p>
+        <p class="muted">User guide for Version 1.2</p>
       </div>
       <a class="btn primary" href="/">Back to app</a>
     </header>
@@ -22,6 +22,7 @@
         <p class="help-toc-title">Contents</p>
         <a href="#this-install">This install</a>
         <a href="#getting-started">Getting started</a>
+        <a href="#whats-new">What’s new in 1.2</a>
         <a href="#updates">Updates</a>
         <a href="#sign-in">Sign in and passwords</a>
         <a href="#roles">Roles</a>
@@ -37,6 +38,7 @@
         <a href="#integrations">Integrations</a>
         <a href="#discover">Discover</a>
         <a href="#status">Status and checks</a>
+        <a href="#security">Security</a>
       </nav>
 
       <article class="help-content">
@@ -59,8 +61,55 @@
           <h2>Getting started</h2>
           <p>Homelab Monitor is a local web app for keeping an inventory of homelab devices, grouping them by location and device type, and checking whether those devices are up.</p>
           <p>Open the app in a browser on <code>{{HOSTNAME}}</code> at <code>{{LOCAL_URL}}</code>. From another computer on the same network, use <code>{{PRIMARY_LAN_URL}}</code> or one of the other addresses listed under This install.</p>
-          <p>The first visit asks you to create the first account. That account is an Admin. After that, the app shows a sign-in screen.</p>
-          <p>After sign-in, the Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.1</strong>. Use the top menu to open Dashboard, Topology, Devices, or Config.</p>
+          <p>Follow these steps in order the first time you configure the app.</p>
+
+          <h3>First: create the admin account</h3>
+          <ol>
+            <li>Open the app. The first visit shows <strong>Create the first account</strong>.</li>
+            <li>Choose a username and password. That first account is an Admin.</li>
+            <li>Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.</li>
+            <li>Sign in. The Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.2</strong>.</li>
+          </ol>
+          <p>The installer does not create an application user, and the app has no default username or password.</p>
+
+          <h3>Next: build locations and device types</h3>
+          <ol>
+            <li>Open <strong>Config → Locations</strong>. Add each site first, such as Casa. Then add sublocations under that site, such as Casa Office, then Rack 1.</li>
+            <li>Open <strong>Config → Device types</strong>. Add a group such as Network devices, then add types such as Switch, Access point, Firewall, or Server, and choose the group.</li>
+            <li>Drag catalog entries to set the order used on Dashboard, Devices, and Config.</li>
+          </ol>
+          <p>Locations and device types must exist before you can save a device by hand. Discover can create missing device types when it imports.</p>
+
+          <h3>Next: connect controllers and add devices</h3>
+          <ol>
+            <li>Open <strong>Config → Integrations</strong>. Press <strong>+ Add integration</strong>, save the API connection, and press <strong>Test connection</strong>. Save UniFi before you rely on Topology switch ports, uplinks, or device icons.</li>
+            <li>Add devices from <strong>Config → Discover</strong>, or press <strong>+ Add device</strong> under <strong>Config → Devices</strong>.</li>
+            <li>If Discover imported a device as Discovered, edit it and choose the real device type. Those rows stay red until the type is changed.</li>
+            <li>Give each device the connection methods you want checked, such as Ping, HTTPS, SSH, or Proxmox. Each method has its own polling time in seconds.</li>
+          </ol>
+
+          <h3>Next: confirm status and keep the layout</h3>
+          <ol>
+            <li>Open <strong>Dashboard</strong> and press <strong>Check all</strong>. Confirm that devices show up, warning, down, or unknown.</li>
+            <li>Open <strong>Topology</strong> to see the network map from the firewall to switches, then access points and servers.</li>
+            <li>Arrange each screen the way you want, then press <strong>Save view</strong>. You can save more than one named view for a screen and choose a default for the next login.</li>
+            <li>Optional: open <strong>Config → Users</strong> to add another Admin or a View only account. Save each new recovery code.</li>
+          </ol>
+          <p>After that, use Dashboard and Topology for day-to-day status, Devices for inventory actions, and Config when you add locations, devices, integrations, or users. Use the top menu to open Dashboard, Topology, Devices, or Config.</p>
+        </section>
+
+        <section id="whats-new">
+          <h2>What’s new in 1.2</h2>
+          <p>Version 1.2 is the current release. It adds nested locations, Topology, UniFi icons, named views, and bulk rename on top of 1.1, and it includes the security fixes listed under Security.</p>
+          <ul>
+            <li>Nested locations, shown as trees on Config, Devices, Dashboard, and Topology.</li>
+            <li>A Topology map with location and device-type filters, horizontal or vertical layout, and status halos.</li>
+            <li>UniFi device icons on Config Devices and Topology.</li>
+            <li>Named saved views for each screen, with a default view for the next login.</li>
+            <li>Bulk rename for locations, device type groups, and device types.</li>
+            <li>Dashboard sections boxed by top-level location.</li>
+            <li>A Getting started path in Help and the README, with the first configuration steps and the next steps after that.</li>
+          </ul>
         </section>
 
         <section id="updates">
@@ -68,7 +117,6 @@
           <p>The Dashboard shows the installed version under Homelab Monitor. The app checks GitHub for a newer release. If one is available, the Dashboard shows a white 10px message at the bottom, and Config shows an <strong>Update</strong> button.</p>
           <p>The <strong>Update</strong> button appears only when a newer release is available. If no newer release is found, Config stays on the usual screens.</p>
           <p>An admin can open Config → Update and read the release notes before deciding. The notes sit in a scrollable panel and are separated into New functionality, Added user documentation, GUI changes, and Security updates. Press <strong>Update now</strong> only if you want that release. The inventory database is kept. On the container, the same update can be started with the <code>update</code> command.</p>
-          <p>Version 1.1 includes security fixes for sign-in, Admin-only actions, TLS checks, and the Python packages the app uses.</p>
         </section>
 
         <section id="sign-in">
@@ -203,6 +251,14 @@
           <p>The server polls each connection method on its own interval. A device is up when its checks succeed, warning when some methods fail and others succeed, and down when the device cannot be reached.</p>
           <p><strong>Check all</strong> on Dashboard, and <strong>Check</strong> on a Devices card, run an immediate check and add a new sample to each uptime bar.</p>
           <p>Unknown means the device has not been checked yet, or the last check did not produce a usable result.</p>
+        </section>
+
+        <section id="security">
+          <h2>Security</h2>
+          <p>Homelab Monitor is meant for a trusted local network. Sign in is required after the first account is created. Admin accounts can change inventory, users, integrations, and saved API keys. View only accounts can watch status and save a view.</p>
+          <p>Save each recovery code when it is shown. A signed-in password change requires the current password. Sign-in, first-account setup, password recovery, and password changes are rate-limited.</p>
+          <p>Public controller and cloud APIs use TLS certificate checks. Private LAN addresses still allow the self-signed certificates those devices usually present. An admin can set <code>HOMELAB_TLS_VERIFY=1</code> to verify every certificate, or <code>HOMELAB_TLS_INSECURE=1</code> to skip verification for every outbound HTTPS request. If a reverse proxy terminates HTTPS in front of Homelab Monitor, set <code>HOMELAB_TRUST_PROXY=1</code> so the session cookie can be marked Secure.</p>
+          <p>Version 1.2 pins Starlette, blocks cross-origin API writes, limits outbound controller and update responses, rate-limits signed-in password changes, and hardens the systemd service. Version 1.1 already upgraded the Python packages the app uses and restricted the inventory database files to owner-only permissions.</p>
         </section>
       </article>
     </div>
