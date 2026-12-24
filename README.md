@@ -1,5 +1,7 @@
 # Homelab Monitor
 
+This is a Vibe coded app I built to help me monitor multiple locations for Network, servers and other devices.  I will be building more and publishing more.  If you like it, it updates easily.
+
 Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
 
 Version **1.2** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
