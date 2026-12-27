@@ -12,7 +12,7 @@
       <div>
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
-        <p class="muted">User guide for Version 1.2</p>
+        <p class="muted">User guide for Version 1.2.1</p>
       </div>
       <a class="btn primary" href="/">Back to app</a>
     </header>
@@ -22,7 +22,7 @@
         <p class="help-toc-title">Contents</p>
         <a href="#this-install">This install</a>
         <a href="#getting-started">Getting started</a>
-        <a href="#whats-new">What’s new in 1.2</a>
+        <a href="#whats-new">What’s new in 1.2.1</a>
         <a href="#updates">Updates</a>
         <a href="#sign-in">Sign in and passwords</a>
         <a href="#roles">Roles</a>
@@ -68,7 +68,7 @@
             <li>Open the app. The first visit shows <strong>Create the first account</strong>.</li>
             <li>Choose a username and password. That first account is an Admin.</li>
             <li>Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.</li>
-            <li>Sign in. The Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.2</strong>.</li>
+            <li>Sign in. The Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.2.1</strong>.</li>
           </ol>
           <p>The installer does not create an application user, and the app has no default username or password.</p>
 
@@ -99,9 +99,10 @@
         </section>
 
         <section id="whats-new">
-          <h2>What’s new in 1.2</h2>
-          <p>Version 1.2 is the current release. It adds nested locations, Topology, UniFi icons, named views, and bulk rename on top of 1.1, and it includes the security fixes listed under Security.</p>
+          <h2>What’s new in 1.2.1</h2>
+          <p>Version 1.2.1 is the current release. It fixes a SQLite database migration ordering bug when upgrading from pre-1.2 installs, and keeps all Version 1.2 features (nested locations, Topology, UniFi icons, named views, and bulk rename) along with the security fixes listed under Security.</p>
           <ul>
+            <li>Fixes a startup migration crash (<code>no such column: parent_id</code>) when upgrading existing pre-1.2 databases to nested locations.</li>
             <li>Nested locations, shown as trees on Config, Devices, Dashboard, and Topology.</li>
             <li>A Topology map with location and device-type filters, horizontal or vertical layout, and status halos.</li>
             <li>UniFi device icons on Config Devices and Topology.</li>

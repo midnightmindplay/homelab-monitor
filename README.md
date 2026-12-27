@@ -4,7 +4,7 @@ This is a Vibe coded app I built to help me monitor multiple locations for Netwo
 
 Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
 
-Version **1.2** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
+Version **1.2.1** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
 
 ## Getting started
 
@@ -15,7 +15,7 @@ Use this path after Homelab Monitor is installed and running. Install steps are 
 1. From a browser on the same network, open `http://<container-ip>:8000`. On the machine that runs the app, you can also use [http://127.0.0.1:8000](http://127.0.0.1:8000).
 2. The first visit shows **Create the first account**. Choose a username and password. That first account is an **Admin**.
 3. Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.
-4. Sign in. The Dashboard shows **Version 1.2** under Homelab Monitor.
+4. Sign in. The Dashboard shows **Version 1.2.1** under Homelab Monitor.
 
 `install.sh` does not create an application user, and the app has no default username or password.
 
@@ -51,36 +51,20 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### New functionality
 
-- Nest locations as many layers as needed, such as Loc 1 → Loc 1 Office → Rack 1, and reuse a sublocation name under a different parent.
-- Map the network on Topology from the firewall to switches, then access points and servers.
-- Filter Topology by location and device type, and switch the map between horizontal and vertical layout.
-- Show UniFi device icons on Config Devices and Topology when a UniFi integration is saved.
-- Save more than one named view for each screen, and choose which saved view is the default.
-- Rename every location, device type group, or device type in a list with **Edit**, then **Save**.
+- Fix the v1.2 SQLite startup migration ordering bug (`no such column: parent_id`) so existing pre-1.2 databases upgrade cleanly to nested locations without crashing on startup.
+- Add automated SQLite migration regression tests covering fresh installs, v1.1 upgrades, and legacy pre-1.0 upgrades.
 
 ### Added user documentation
 
-- Add a Getting started path with the first sign-in steps and the next configuration steps for locations, device types, integrations, devices, checks, and saved views.
-- Document Version 1.2 new functionality, GUI changes, and security updates.
-- Refresh Help and the README for nested locations, Topology, UniFi icons, named views, bulk rename, integrations, Discover, users, and updates.
-- Document TLS verification behavior and the `HOMELAB_TLS_VERIFY`, `HOMELAB_TLS_INSECURE`, and `HOMELAB_TRUST_PROXY` overrides.
+- Update Help and the README for Version 1.2.1.
 
 ### GUI changes
 
-- Add a Topology screen with horizontal or vertical layout, location trees, device-type filters, status halos, and device details.
-- Show nested locations as collapsible trees on Config, Devices, Dashboard, and Topology.
-- Group Dashboard devices into boxed top-level location sections.
-- Show UniFi icons on Config Devices and Topology, and refresh them when the page loads.
-- Save more than one named view per screen, and choose which saved view is the default.
-- Rename every location, device type group, or device type in a list with **Edit**, then **Save**.
+- None.
 
 ### Security updates
 
-- Pin Starlette to 1.11.2.
-- Block cross-origin API writes, add a Content-Security-Policy, and ignore `X-Forwarded-Proto` unless `HOMELAB_TRUST_PROXY=1` is set.
-- Limit outbound controller and update responses, refuse HTTPS-to-HTTP redirects, and block cloud metadata addresses.
-- Rate-limit signed-in password changes.
-- Harden the systemd service with `NoNewPrivileges`, `PrivateTmp`, and related process restrictions.
+- None.
 
 ## Architecture
 
