@@ -59,14 +59,6 @@ CREATE TABLE IF NOT EXISTS catalog_options (
     created_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_non_location_name
-    ON catalog_options (kind, name)
-    WHERE kind != 'location';
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_location_sibling_name
-    ON catalog_options (IFNULL(parent_id, 0), name COLLATE NOCASE)
-    WHERE kind = 'location';
-
 CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
