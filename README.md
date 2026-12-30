@@ -4,7 +4,7 @@ This is a Vibe coded app I built to help me monitor multiple locations for Netwo
 
 Local web app for organizing homelab hosts by location or hardware type, storing connection methods, and running simple uptime checks.
 
-Version **1.2.1** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
+Version **1.2.2** is the current release. After install, open Help from the sign-in screen or the app header for the same user guide in the browser.
 
 ## Getting started
 
@@ -15,7 +15,7 @@ Use this path after Homelab Monitor is installed and running. Install steps are 
 1. From a browser on the same network, open `http://<container-ip>:8000`. On the machine that runs the app, you can also use [http://127.0.0.1:8000](http://127.0.0.1:8000).
 2. The first visit shows **Create the first account**. Choose a username and password. That first account is an **Admin**.
 3. Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.
-4. Sign in. The Dashboard shows **Version 1.2.1** under Homelab Monitor.
+4. Sign in. The Dashboard shows **Version 1.2.2** under Homelab Monitor.
 
 `install.sh` does not create an application user, and the app has no default username or password.
 
@@ -39,7 +39,7 @@ Locations and device types must exist before you can save a device by hand. Disc
 ### Next: confirm status, then keep the layout
 
 12. Open **Dashboard** and press **Check all**. Confirm that devices show up, warning, down, or unknown.
-13. Open **Topology** to see the network map from the firewall to switches, then access points and servers.
+13. Open **Topology** to see the network map from the firewall to switches, then access points, servers, and clients.
 14. Arrange Dashboard, Topology, Devices, and Config the way you want, then press **Save view**. You can save more than one named view for a screen and choose a default for the next login.
 15. Optional: open **Config → Users** to add another Admin or a View only account. Save each new recovery code.
 
@@ -51,16 +51,17 @@ These notes are shown on **Config → Update** when a newer release is available
 
 ### New functionality
 
-- Fix the v1.2 SQLite startup migration ordering bug (`no such column: parent_id`) so existing pre-1.2 databases upgrade cleanly to nested locations without crashing on startup.
-- Add automated SQLite migration regression tests covering fresh installs, v1.1 upgrades, and legacy pre-1.0 upgrades.
+- Show all UniFi and inventory clients on Topology by default, including wired clients, wireless clients, and other known client types.
+- Add automated Topology tests covering wired clients, wireless clients, and inventory clients.
 
 ### Added user documentation
 
-- Update Help and the README for Version 1.2.1.
+- Update Help and the README for Version 1.2.2 Topology clients and the Hide wireless clients control.
 
 ### GUI changes
 
-- None.
+- Show all clients on Topology by default.
+- Add a **Hide wireless clients** control at the top of Topology. When it is on, wireless clients are hidden and wired clients stay.
 
 ### Security updates
 
@@ -265,7 +266,7 @@ The first visit asks you to create a username and password. That first account i
 ## Using the UI
 
 - Use the top menu to switch between **Dashboard**, **Topology**, **Devices**, and **Config**. View only accounts see Dashboard, Topology, and Config. **Save view** sits next to Config. **Help** opens the user guide.
-- **Topology** maps the network from the firewall to switches, then access points and servers. The map starts left to right. Press **Vertical** on the right of the Location row to stack the map from top to bottom. When the map is vertical, that button says **Horizontal**. Each device is a square that shows the port and speed, then the UniFi icon, role, name, IP address, and latency. Lines connect each square to the device it depends on. A warning device blinks a yellow halo, and a down device blinks a red halo. Click a square to open the UniFi icon for that device and a list of dependencies, colored by status. When the page loads, UniFi icons are polled in the background. An image is replaced only when it does not match the one already stored. The upstream connection appears on the same line as the device name, above the details on the right. Press **Devices** next to **Location** to open a dropdown of every device type and choose which types the network map shows. Only the selected device types stay on the map. Press **Location** under the Topology description to choose any combination of locations to show. The location list opens beside the network map, and the map moves to the side. Each checkbox shows the location name, and a 90-degree line connects each parent location to its sublocations. Turning off a location also turns off every sublocation under it. You can then turn individual sublocations back on. If a parent location is turned off, devices on downstream connections in a selected location stay visible, along with the path that connects them. Workstations, printers, and other end-user devices are omitted.
+- **Topology** maps the network from the firewall to switches, then access points, servers, and clients. By default the map shows all clients, including wired clients, wireless clients, and other known client types. Press **Hide wireless clients** at the top of Topology to hide wireless clients while wired clients stay. Press **Show wireless clients** to show them again. The map starts left to right. Press **Vertical** on the right of the Location row to stack the map from top to bottom. When the map is vertical, that button says **Horizontal**. Each device is a square that shows the port and speed, then the UniFi icon, role, name, IP address, and latency. Lines connect each square to the device it depends on. A warning device blinks a yellow halo, and a down device blinks a red halo. Click a square to open the UniFi icon for that device and a list of dependencies, colored by status. When the page loads, UniFi icons are polled in the background. An image is replaced only when it does not match the one already stored. The upstream connection appears on the same line as the device name, above the details on the right. Press **Devices** next to **Location** to open a dropdown of every device type and choose which types the network map shows. Only the selected device types stay on the map. Press **Location** under the Topology description to choose any combination of locations to show. The location list opens beside the network map, and the map moves to the side. Each checkbox shows the location name, and a 90-degree line connects each parent location to its sublocations. Turning off a location also turns off every sublocation under it. You can then turn individual sublocations back on. If a parent location is turned off, devices on downstream connections in a selected location stay visible, along with the path that connects them.
 - **Dashboard** shows the installed version under Homelab Monitor. When a newer GitHub release is available, a white 10px message at the bottom of the Dashboard says an update is available. The header, Uptime summary, and layout controls stay frozen at the top of the screen while the device list scrolls. It shows **Uptime** at the top of the screen between Homelab Monitor and Dashboard, with the device count in white, the up count in green, warnings in green when zero or yellow and bold when not zero, and down in green when zero or red and bold when not zero. Each top-level location is shown as one boxed section that contains every nested location and device under it. It groups devices under location headers and shows one compact line per device, with the device name, percent uptime, summary uptime bar, and last checked time. Use the arrow on a location header to collapse or expand that group. If any device in a location is down or warning, the location header turns red and lists the problem device names next to the location name and count. Choose a layout: **Cards** for location cards, **Wall** for large status tiles grouped by top-level location with the full location path on each tile, **List** for the summary strip and device rows, or **Split** for location cards beside the selected location. Dashboard location paths use a bullet between each parent and child, such as Loc 1 • Loc 1 Office • Rack 1. On Wall and Cards, a down device turns only that device red, and a warning turns only that device yellow. Click a device on any Dashboard layout to open that device on Devices in Detail view, with a shadow around the device box in its current status color. Choose **Collapsed**, **Detail**, or **Expanded** to show location health, one line per device, or every connection method. On Cards and Wall, Collapsed hides the devices in each box and shows only that location summary. **Split screen** sits next to **Expand all** and shows the Dashboard on the left with Topology on the right. If any connection method is down while another is up, the summary turns yellow. Expand a device to hide the summary and see each connection method; a down method is shown in red.
 - **Devices** groups inventory under large bold location headers, nests devices by device type, and has **Summary** and **Detail** views for those types. When Group by is Location, the top-level location is shown first, with sublocations nested under it. Use the arrow on a location header to collapse or expand every device under that location. The header and Devices toolbar stay frozen at the top of the screen while the device list scrolls. Device type names are bold and larger than the surrounding text. Summary shows each type with a device count and status. Detail, or clicking a type, shows the nested devices with connection actions and per-host checks.
 - **Config** shows an **Update** button when a newer release is available. Admins can open that panel and press **Update now**. The header, the Config title and intro under Homelab Monitor, and the Locations / Device types buttons stay frozen at the top of the screen while the selected form scrolls. **Save view** sits next to Config in the top menu. Those buttons sit directly under the divider below the Config intro. It has a submenu for **Locations**, **Device types**, and **Devices**, with **Integrations** and **Discover** on the right. Only the form for the selected submenu button is shown. Drag entries up or down to rearrange locations, device type groups, device types within a group, location groups, device types within a location, and devices within a type.

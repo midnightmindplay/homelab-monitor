@@ -12,7 +12,7 @@
       <div>
         <p class="eyebrow">Local inventory</p>
         <h1>Homelab Monitor</h1>
-        <p class="muted">User guide for Version 1.2.1</p>
+        <p class="muted">User guide for Version 1.2.2</p>
       </div>
       <a class="btn primary" href="/">Back to app</a>
     </header>
@@ -22,7 +22,7 @@
         <p class="help-toc-title">Contents</p>
         <a href="#this-install">This install</a>
         <a href="#getting-started">Getting started</a>
-        <a href="#whats-new">What’s new in 1.2.1</a>
+        <a href="#whats-new">What’s new in 1.2.2</a>
         <a href="#updates">Updates</a>
         <a href="#sign-in">Sign in and passwords</a>
         <a href="#roles">Roles</a>
@@ -68,7 +68,7 @@
             <li>Open the app. The first visit shows <strong>Create the first account</strong>.</li>
             <li>Choose a username and password. That first account is an Admin.</li>
             <li>Save the recovery code when it appears. It is shown only once, and it is the only way to reset a forgotten password.</li>
-            <li>Sign in. The Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.2.1</strong>.</li>
+            <li>Sign in. The Dashboard shows the installed version under Homelab Monitor, for example <strong>Version 1.2.2</strong>.</li>
           </ol>
           <p>The installer does not create an application user, and the app has no default username or password.</p>
 
@@ -91,7 +91,7 @@
           <h3>Next: confirm status and keep the layout</h3>
           <ol>
             <li>Open <strong>Dashboard</strong> and press <strong>Check all</strong>. Confirm that devices show up, warning, down, or unknown.</li>
-            <li>Open <strong>Topology</strong> to see the network map from the firewall to switches, then access points and servers.</li>
+            <li>Open <strong>Topology</strong> to see the network map from the firewall to switches, then access points, servers, and clients.</li>
             <li>Arrange each screen the way you want, then press <strong>Save view</strong>. You can save more than one named view for a screen and choose a default for the next login.</li>
             <li>Optional: open <strong>Config → Users</strong> to add another Admin or a View only account. Save each new recovery code.</li>
           </ol>
@@ -99,17 +99,12 @@
         </section>
 
         <section id="whats-new">
-          <h2>What’s new in 1.2.1</h2>
-          <p>Version 1.2.1 is the current release. It fixes a SQLite database migration ordering bug when upgrading from pre-1.2 installs, and keeps all Version 1.2 features (nested locations, Topology, UniFi icons, named views, and bulk rename) along with the security fixes listed under Security.</p>
+          <h2>What’s new in 1.2.2</h2>
+          <p>Version 1.2.2 is the current release. Topology now shows all clients by default, including wired and wireless clients, and adds a control to hide wireless clients. It keeps all Version 1.2.1 features, including the SQLite migration fix, nested locations, Topology, UniFi icons, named views, and bulk rename.</p>
           <ul>
-            <li>Fixes a startup migration crash (<code>no such column: parent_id</code>) when upgrading existing pre-1.2 databases to nested locations.</li>
-            <li>Nested locations, shown as trees on Config, Devices, Dashboard, and Topology.</li>
-            <li>A Topology map with location and device-type filters, horizontal or vertical layout, and status halos.</li>
-            <li>UniFi device icons on Config Devices and Topology.</li>
-            <li>Named saved views for each screen, with a default view for the next login.</li>
-            <li>Bulk rename for locations, device type groups, and device types.</li>
-            <li>Dashboard sections boxed by top-level location.</li>
-            <li>A Getting started path in Help and the README, with the first configuration steps and the next steps after that.</li>
+            <li>Topology shows all clients by default, including wired clients, wireless clients, workstations, printers, phones, and other known clients.</li>
+            <li>Press <strong>Hide wireless clients</strong> at the top of Topology to hide wireless clients. Wired clients stay on the map. Press <strong>Show wireless clients</strong> to show wireless clients again.</li>
+            <li>Help and the README describe the current Topology client behavior.</li>
           </ul>
         </section>
 
@@ -168,7 +163,7 @@
         <section id="topology">
           <h2>Topology</h2>
           <p>The top menu has <strong>Dashboard</strong>, <strong>Topology</strong>, <strong>Devices</strong>, and <strong>Config</strong>. Dashboard returns to the home screen. Topology shows the network map.</p>
-          <p>The map starts at the firewall, then switches, then access points. Servers from inventory are included. Workstations, printers, phones, and other end-user devices are left off. The map starts left to right. Press <strong>Vertical</strong> on the right of the Location row to stack the map from top to bottom. When the map is vertical, that button says <strong>Horizontal</strong>.</p>
+          <p>The map starts at the firewall, then switches, then access points, servers, and clients. By default Topology shows all clients, including wired clients, wireless clients, workstations, printers, phones, and other known clients. Press <strong>Hide wireless clients</strong> at the top of Topology to hide wireless clients. Wired clients stay on the map. Press <strong>Show wireless clients</strong> to show wireless clients again. The map starts left to right. Press <strong>Vertical</strong> on the right of the Location row to stack the map from top to bottom. When the map is vertical, that button says <strong>Horizontal</strong>.</p>
           <p>Each device is a square. The square shows the connection first, such as <strong>P1 1G</strong>, then the UniFi icon, the role, the device name, the IP address, and the latency. Lines connect each square to the device it depends on.</p>
           <p>Press <strong>Location</strong> under the Topology description, on the left of the same row as the orientation button, to choose which locations to show. The location list opens beside the network map, and the map moves to the side. Each checkbox shows the location name. A 90-degree line connects each parent location to its sublocations. You can select any combination of locations. Turning off a location also turns off every sublocation under it. You can then turn individual sublocations back on. If a parent location is turned off, devices on downstream connections in a selected location stay visible, along with the path that connects them.</p>
           <p>Press <strong>Devices</strong> next to <strong>Location</strong> to open a dropdown of every device type. Check or uncheck a type to choose what the network map shows. Only the selected device types stay on the map.</p>
