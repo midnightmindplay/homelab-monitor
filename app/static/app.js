@@ -17,6 +17,7 @@ const state = {
   topologyDeviceTypes: null,
   topologyDeviceMenuOpen: false,
   topologyOrientation: "horizontal",
+  topologyHideWireless: false,
   topologyExplodedId: null,
   configView: "locations",
   devicesView: "summary",
@@ -2610,6 +2611,7 @@ function topologyRoleLabel(role) {
     server: "Server",
     ups: "UPS",
     isp: "ISP backup",
+    client: "Client",
   }[role] || "Device";
 }
 
@@ -2631,7 +2633,17 @@ function topologyDepth(node, byId) {
   return depth;
 }
 
+function topologyIsWirelessClient(node) {
+  return Boolean(node && (node.is_wireless || node.connection === "wireless"));
+}
+
+function topologyVisibleClientNodes(nodes) {
+  if (!state.topologyHideWireless) return nodes;
+  return nodes.filter((node) => !topologyIsWirelessClient(node));
+}
+
 function topologyPortLine(node) {
+  if (topologyIsWirelessClient(node) && node.ssid) return node.ssid;
   if (!node.port) return "";
   const bits = [`P${node.port}`];
   if (node.link_speed) bits.push(node.link_speed);
@@ -2767,7 +2779,7 @@ function renderTopologyCard(node) {
     ? `<img class="topology-node-icon" src="${escapeHtml(iconSrc)}" alt="" />`
     : "";
   return `
-    <article class="topology-node status-${escapeHtml(node.status || "unknown")}" data-node-id="${escapeHtml(node.id)}" data-parent-id="${escapeHtml(node.parent_id || "")}" data-port="${escapeHtml(node.port || "")}" role="button" tabindex="0" aria-label="${escapeHtml(node.name || "Device")}">
+    <article class="topology-node status-${escapeHtml(node.status || "unknown")}" data-node-id="${escapeHtml(node.id)}" data-parent-id="${escapeHtml(node.parent_id || "")}" data-port="${escapeHtml(node.port || "")}" data-wireless="${topologyIsWirelessClient(node) ? "true" : "false"}" data-connection="${escapeHtml(node.connection || "")}" role="button" tabindex="0" aria-label="${escapeHtml(node.name || "Device")}">
       ${portLine ? `<p class="topology-port">${escapeHtml(portLine)}</p>` : ""}
       ${icon}
       <p class="topology-role">${escapeHtml(topologyRoleLabel(node.role))}</p>
@@ -2907,6 +2919,7 @@ function topologyDeviceTypeName(node) {
     server: "Server",
     ups: "UPS",
     isp: "ISP Circuit",
+    client: "Client",
   };
   return roleMap[node && node.role] || "Other";
 }
@@ -3049,9 +3062,27 @@ function syncTopologyOrientationControls() {
   }
   if (intro) {
     intro.textContent = vertical
-      ? "Network map from top to bottom: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency."
-      : "Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.";
+      ? "Network map from top to bottom: firewall, then switches, then access points, servers, and clients. Each square shows the port, speed, role, name, IP address, and latency."
+      : "Network map from left to right: firewall, then switches, then access points, servers, and clients. Each square shows the port, speed, role, name, IP address, and latency.";
   }
+}
+
+function syncTopologyWirelessControl() {
+  const button = document.getElementById("topology-wireless-btn");
+  if (!button) return;
+  const hidden = Boolean(state.topologyHideWireless);
+  button.textContent = hidden ? "Show wireless clients" : "Hide wireless clients";
+  button.classList.toggle("active", hidden);
+  button.setAttribute("aria-pressed", hidden ? "true" : "false");
+  button.setAttribute(
+    "aria-label",
+    hidden ? "Show wireless clients on the topology map" : "Hide wireless clients on the topology map"
+  );
+}
+
+function setTopologyHideWireless(hidden) {
+  state.topologyHideWireless = Boolean(hidden);
+  renderTopology();
 }
 
 function setTopologyOrientation(orientation) {
@@ -3064,18 +3095,23 @@ function renderTopology() {
   const status = document.getElementById("topology-status");
   if (!map) return;
   syncTopologyOrientationControls();
+  syncTopologyWirelessControl();
   renderTopologyLocationFilter();
   renderTopologyDeviceFilter();
   const topology = state.topology || { nodes: [], error: "" };
   const selected = selectedTopologyLocations();
   const selectedTypes = selectedTopologyDeviceTypes();
-  const nodes = topologyVisibleDeviceNodes(topologyVisibleNodes(topology.nodes || [], selected), selectedTypes);
+  const clientNodes = topologyVisibleClientNodes(topology.nodes || []);
+  const nodes = topologyVisibleDeviceNodes(topologyVisibleNodes(clientNodes, selected), selectedTypes);
   if (status) {
     status.hidden = !topology.error;
     status.textContent = topology.error || "";
   }
+  if (state.topologyExplodedId && !nodes.some((node) => node.id === state.topologyExplodedId)) {
+    closeTopologyExplode();
+  }
   if (!(topology.nodes || []).length) {
-    map.innerHTML = `<p class="muted">No firewall, switch, access point, or server connections to show yet.</p>`;
+    map.innerHTML = `<p class="muted">No firewall, switch, access point, server, or client connections to show yet.</p>`;
     closeTopologyExplode();
     return;
   }
@@ -3415,6 +3451,7 @@ const topologyLocationMenu = document.getElementById("topology-location-menu");
 const topologyDeviceBtn = document.getElementById("topology-device-btn");
 const topologyDeviceMenu = document.getElementById("topology-device-menu");
 const topologyOrientationBtn = document.getElementById("topology-orientation-btn");
+const topologyWirelessBtn = document.getElementById("topology-wireless-btn");
 if (topologyLocationBtn) {
   topologyLocationBtn.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -3431,6 +3468,12 @@ if (topologyOrientationBtn) {
   topologyOrientationBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     setTopologyOrientation(topologyIsVertical() ? "horizontal" : "vertical");
+  });
+}
+if (topologyWirelessBtn) {
+  topologyWirelessBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setTopologyHideWireless(!state.topologyHideWireless);
   });
 }
 if (topologyDeviceMenu) {

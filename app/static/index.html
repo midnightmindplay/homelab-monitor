@@ -155,7 +155,7 @@
       <div class="view-toolbar topology-toolbar">
         <div class="topology-toolbar-copy">
           <h2>Topology</h2>
-          <p class="muted" id="topology-intro">Network map from left to right: firewall, then switches, then access points and servers. Each square shows the port, speed, role, name, IP address, and latency.</p>
+          <p class="muted" id="topology-intro">Network map from left to right: firewall, then switches, then access points, servers, and clients. Each square shows the port, speed, role, name, IP address, and latency.</p>
           <div class="topology-toolbar-actions">
             <div class="topology-filter-buttons">
               <div class="topology-location-filter" id="topology-location-filter">
@@ -165,6 +165,7 @@
                 <button type="button" class="menu-btn" id="topology-device-btn" aria-expanded="false" aria-controls="topology-device-menu">Devices</button>
                 <div id="topology-device-menu" class="topology-device-menu" hidden></div>
               </div>
+              <button type="button" class="menu-btn" id="topology-wireless-btn" aria-pressed="false">Hide wireless clients</button>
             </div>
             <button type="button" class="menu-btn" id="topology-orientation-btn">Vertical</button>
           </div>

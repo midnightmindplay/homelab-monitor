@@ -1,11 +1,18 @@
-"""Build a firewall → switch → AP/server map from UniFi and inventory."""
+"""Build a firewall → switch → AP/server/client map from UniFi and inventory."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from app import db, unifi_icons
-from app.unifi import CLASSIC_DEVICE_TYPES, UnifiError, _console_lan_ip, _lan_address, client_from_settings
+from app.unifi import (
+    CLASSIC_DEVICE_TYPES,
+    UnifiError,
+    _client_category,
+    _console_lan_ip,
+    _lan_address,
+    client_from_settings,
+)
 
 DEVICE_IMAGES = {
     "udr7": "/static/devices/udr7.png",
@@ -31,6 +38,17 @@ DEVICE_IMAGES = {
 
 SERVER_TYPES = {"server", "nas"}
 SKIP_TYPES = {"workstations", "workstation", "computer", "printer", "phone", "iot node", "vm"}
+CLIENT_DEVICE_TYPES = {
+    "workstations": "Workstation",
+    "workstation": "Workstation",
+    "computer": "Computer",
+    "printer": "Printer",
+    "phone": "Phone",
+    "iot node": "IoT node",
+    "vm": "VM",
+    "iot": "IoT node",
+    "other": "Client",
+}
 ROLE_ORDER = {
     "firewall": 0,
     "isp": 1,
@@ -38,7 +56,8 @@ ROLE_ORDER = {
     "access_point": 3,
     "server": 4,
     "ups": 5,
-    "other": 6,
+    "client": 6,
+    "other": 7,
 }
 ROLE_DEVICE_TYPES = {
     "firewall": "Firewall",
@@ -47,6 +66,7 @@ ROLE_DEVICE_TYPES = {
     "server": "Server",
     "ups": "UPS",
     "isp": "ISP Circuit",
+    "client": "Client",
     "other": "Other",
 }
 
@@ -80,40 +100,62 @@ def build_topology() -> dict[str, Any]:
             mac_index[_norm_mac(node["mac"])] = node["id"]
 
     for host in hosts:
-        if not _include_inventory_host(host):
+        if _include_inventory_host(host):
+            ip = _norm_ip(host.get("ip_or_hostname"))
+            existing = _find_node_by_ip(nodes, ip)
+            if existing:
+                _apply_host(existing, host)
+                continue
+            node = _node_from_host(host)
+            nodes[node["id"]] = node
+            continue
+        if not _include_inventory_client(host):
             continue
         ip = _norm_ip(host.get("ip_or_hostname"))
         existing = _find_node_by_ip(nodes, ip)
         if existing:
             _apply_host(existing, host)
             continue
-        node = _node_from_host(host)
+        node = _node_from_inventory_client(host)
         nodes[node["id"]] = node
+        if node.get("mac"):
+            mac_index[_norm_mac(node["mac"])] = node["id"]
 
-    client_by_ip = {}
+    client_by_ip: dict[str, dict[str, Any]] = {}
+    client_by_mac: dict[str, dict[str, Any]] = {}
     for item in clients:
-        ip = _norm_ip(item.get("ip"))
+        ip = _norm_ip(item.get("ip") or item.get("last_ip") or item.get("ip_or_hostname"))
+        mac = _norm_mac(item.get("mac"))
         if ip:
             client_by_ip[ip] = item
+        if mac:
+            client_by_mac[mac] = item
+
+    for item in clients:
+        ip = _norm_ip(item.get("ip") or item.get("last_ip") or item.get("ip_or_hostname"))
+        mac = _norm_mac(item.get("mac"))
+        if not ip and not mac:
+            continue
+        existing = _find_node_by_ip(nodes, ip) or _find_node_by_mac(nodes, mac)
+        if existing:
+            continue
+        node = _node_from_unifi_client(item)
+        if not node:
+            continue
+        host = hosts_by_ip.get(ip)
+        if host:
+            _apply_host(node, host)
+        nodes[node["id"]] = node
+        if mac:
+            mac_index[mac] = node["id"]
 
     for node in nodes.values():
-        if node.get("parent_id"):
-            continue
         ip = _norm_ip(node.get("ip"))
-        client_row = client_by_ip.get(ip)
+        mac = _norm_mac(node.get("mac"))
+        client_row = client_by_ip.get(ip) or client_by_mac.get(mac)
         if not client_row:
             continue
-        parent_mac = _norm_mac(client_row.get("sw_mac"))
-        parent_id = mac_index.get(parent_mac)
-        if not parent_id:
-            continue
-        node["parent_id"] = parent_id
-        node["port"] = _port_number(client_row.get("sw_port"))
-        parent = nodes.get(parent_id) or {}
-        node["parent_name"] = parent.get("name") or ""
-        node["port_name"] = _port_name(parent, node["port"])
-        if node.get("link_speed") in (None, ""):
-            node["link_speed"] = _port_speed(parent, node["port"])
+        _apply_client_connection(node, client_row, mac_index, nodes)
 
     for node in nodes.values():
         parent = nodes.get(node.get("parent_id") or "")
@@ -175,6 +217,9 @@ def _node_from_unifi_device(
         "link_speed": _speed_label(uplink.get("speed")),
         "ports": _ports_from_device(item),
         "source": "unifi",
+        "connection": "",
+        "is_wireless": False,
+        "ssid": "",
     }
     if role == "firewall":
         wan_latency = uplink.get("latency")
@@ -187,6 +232,54 @@ def _node_from_unifi_device(
     if host:
         _apply_host(node, host)
     return node
+
+
+def _node_from_inventory_client(host: dict[str, Any]) -> dict[str, Any]:
+    node = _node_from_host(host)
+    node["role"] = "client"
+    node["device_type"] = str(host.get("device_type") or ROLE_DEVICE_TYPES["client"])
+    node["connection"] = "unknown"
+    node["is_wireless"] = False
+    node["ssid"] = ""
+    node["source"] = "inventory"
+    return node
+
+
+def _node_from_unifi_client(item: dict[str, Any]) -> dict[str, Any] | None:
+    ip = _norm_ip(item.get("ip") or item.get("last_ip") or item.get("ip_or_hostname"))
+    mac = _norm_mac(item.get("mac"))
+    if not ip and not mac:
+        return None
+    name = str(item.get("name") or item.get("hostname") or ip or mac)
+    category = _client_category(
+        name,
+        str(item.get("os_name") or item.get("dev_family") or ""),
+        str(item.get("dev_vendor") or item.get("oui") or ""),
+    )
+    connection = _client_connection(item)
+    return {
+        "id": f"mac:{mac}" if mac else f"ip:{ip}",
+        "name": name,
+        "role": "client",
+        "model": str(item.get("dev_family") or item.get("os_name") or item.get("model") or ""),
+        "ip": ip,
+        "mac": mac,
+        "image": _image_for(str(item.get("dev_family") or ""), name, category),
+        "latency_ms": None,
+        "status": "unknown",
+        "location": "",
+        "device_type": CLIENT_DEVICE_TYPES.get(category, "Client"),
+        "parent_id": None,
+        "parent_name": "",
+        "port": None,
+        "port_name": "",
+        "link_speed": "",
+        "ports": [],
+        "source": "unifi-client",
+        "connection": connection,
+        "is_wireless": connection == "wireless",
+        "ssid": str(item.get("essid") or "").strip(),
+    }
 
 
 def _node_from_host(host: dict[str, Any]) -> dict[str, Any]:
@@ -212,6 +305,9 @@ def _node_from_host(host: dict[str, Any]) -> dict[str, Any]:
         "ports": [],
         "source": "inventory",
         "host_id": host.get("id"),
+        "connection": "",
+        "is_wireless": False,
+        "ssid": "",
     }
     return node
 
@@ -246,8 +342,69 @@ def _include_inventory_host(host: dict[str, Any]) -> bool:
     return False
 
 
+def _include_inventory_client(host: dict[str, Any]) -> bool:
+    device_type = str(host.get("device_type") or "").strip().lower()
+    return device_type in SKIP_TYPES
+
+
 def _keep_node(node: dict[str, Any]) -> bool:
-    return node.get("role") in {"firewall", "switch", "access_point", "server", "ups", "isp"}
+    return node.get("role") in {"firewall", "switch", "access_point", "server", "ups", "isp", "client"}
+
+
+def _client_connection(item: dict[str, Any]) -> str:
+    if "is_wired" in item and item.get("is_wired") is not None:
+        return "wired" if item.get("is_wired") else "wireless"
+    client_type = str(item.get("type") or item.get("connectionType") or item.get("connection_type") or "").lower()
+    if any(token in client_type for token in ("wireless", "wifi", "wlan")):
+        return "wireless"
+    if "wired" in client_type:
+        return "wired"
+    if item.get("essid") or item.get("ap_mac") or item.get("radio"):
+        return "wireless"
+    if item.get("sw_mac") or item.get("sw_port"):
+        return "wired"
+    return "unknown"
+
+
+def _apply_client_connection(
+    node: dict[str, Any],
+    client_row: dict[str, Any],
+    mac_index: dict[str, str],
+    nodes: dict[str, dict[str, Any]],
+) -> None:
+    connection = _client_connection(client_row)
+    is_client = node.get("role") == "client"
+    if is_client:
+        node["connection"] = connection
+        node["is_wireless"] = connection == "wireless"
+        ssid = str(client_row.get("essid") or "").strip()
+        if ssid:
+            node["ssid"] = ssid
+    if node.get("parent_id"):
+        return
+    if is_client and connection == "wireless":
+        parent_mac = _norm_mac(client_row.get("ap_mac")) or _norm_mac(client_row.get("sw_mac"))
+    else:
+        parent_mac = _norm_mac(client_row.get("sw_mac"))
+    parent_id = mac_index.get(parent_mac)
+    if not parent_id:
+        return
+    node["parent_id"] = parent_id
+    if not (is_client and connection == "wireless"):
+        node["port"] = _port_number(client_row.get("sw_port"))
+    parent = nodes.get(parent_id) or {}
+    node["parent_name"] = parent.get("name") or ""
+    if is_client and connection == "wireless" and node.get("ssid"):
+        node["port_name"] = node["ssid"]
+    else:
+        node["port_name"] = _port_name(parent, node.get("port"))
+    if node.get("link_speed") in (None, ""):
+        if is_client and connection == "wireless":
+            node["link_speed"] = _speed_label(
+                client_row.get("tx_rate") or client_row.get("rx_rate") or client_row.get("rate")
+            )
+        else:
+            node["link_speed"] = _port_speed(parent, node.get("port"))
 
 
 def _unifi_role(item: dict[str, Any]) -> str:
@@ -340,6 +497,15 @@ def _find_node_by_ip(nodes: dict[str, dict[str, Any]], ip: str) -> dict[str, Any
         return None
     for node in nodes.values():
         if _norm_ip(node.get("ip")) == ip:
+            return node
+    return None
+
+
+def _find_node_by_mac(nodes: dict[str, dict[str, Any]], mac: str) -> dict[str, Any] | None:
+    if not mac:
+        return None
+    for node in nodes.values():
+        if _norm_mac(node.get("mac")) == mac:
             return node
     return None
 
